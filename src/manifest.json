@@ -1,0 +1,68 @@
+{
+  "manifest_version": 3,
+  "name": "行の半分マスク Android",
+  "version": "1.0.0",
+  "description": "Android 版 Firefox 向けです。横書きの行の半分を、GPU で動く縞の板を窓から覗く形で覆います。3 回タップで上下の入れ替え、3 回目を長押しでオンオフ。設定から全画面も出せます。",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "line.half.mask.android@kofu.com",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "96": "icon96.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_title": "行の半分マスク Android",
+    "default_popup": "options.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "96": "icon96.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "scripts": [
+      "engine.js",
+      "settings.js",
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "engine.js",
+        "settings.js",
+        "lines.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
