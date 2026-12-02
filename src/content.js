@@ -1,7 +1,7 @@
 // 行の半分マスク Android: 一枚の縞の板を transform のアニメーションだけで動かし、
 // 行の半分の形の窓（CSS マスク）からだけ見せる。行の測定はスクロール・画面の大きさ・ページの変化のときだけ。
 // 窓は見える行（その上下 1 画面ぶん）に限る。文書のスクロール中はマスクの位置だけずらして追従する。
-// 3 回タップで上下の入れ替え、3 回目を長押しでオンオフ。preventDefault は、そのジェスチャーが成立したときにだけ使う。
+// 三本指タップで上下の入れ替え、三本指の長押しでオンオフ。preventDefault は、三本指と分かったときだけ使う。
 // 全画面モードは窓を外して板を画面全体に出し、どこかをタップすると終わる。下のページは操作できない。
 (() => {
   if (globalThis.__lhma) return;
@@ -12,7 +12,6 @@
   const api = globalThis.browser || globalThis.chrome;
   const Z = "2147483647";
   const TAP_SLOP = 32;
-  const TAP_GAP = 550;
   const HOLD_MS = 500;
   const MARGIN = 0.4;
 
@@ -20,7 +19,7 @@
   let ov = null, stage = null, sim = null, anims = [];
   let planTimer = 0, resizeTimer = 0, measureTimer = 0, measuredAt = 0, measures = 0;
   let maskUrl = "", span = null, lastHalf = "bottom";
-  let mo = null, armed = false;
+  let mo = null;
 
   const own = (el) => !!ov && el && (el === ov || ov.contains(el));
   const active = () => !!(cfg.on && cfg.coverage !== "off");
@@ -262,93 +261,61 @@
     return cfg.coverage;
   }
 
-  // ---- ジェスチャー（1 本指の連続タップ）----
-  // 成立するまで preventDefault しない。2 回目のあとにだけ、3 回目を止められる非 passive の聞き手を足す。
-  let g = { n: 0, x: 0, y: 0, t: 0, hold: 0, gap: 0, ok: true, done: "" };
+  // ---- ジェスチャー（三本指）----
+  // 三本指タップで上下の入れ替え、三本指の長押しでオンオフ。
+  // preventDefault は、三本指のタップまたは長押しが成立したときだけ。1 本指・2 本指、スクロール、ピンチは奪わない。
+  // touchmove は常に passive。3 本が揃ったときだけ、終了とメニュー用の非 passive の聞き手を足す。
+  let g = { pts: new Map(), max: 0, hold: 0, ok: true, done: "", armed: false };
 
-  function clearGesture(all) {
-    if (g.hold) { clearTimeout(g.hold); g.hold = 0; }
-    if (g.gap) { clearTimeout(g.gap); g.gap = 0; }
+  function clearGesture() {
+    if (g.hold) clearTimeout(g.hold);
     disarm();
-    if (all !== false) g = { n: 0, x: 0, y: 0, t: 0, hold: 0, gap: 0, ok: true, done: "" };
+    g = { pts: new Map(), max: 0, hold: 0, ok: true, done: "", armed: false };
+  }
+
+  function remember(e) {
+    const add = (t) => {
+      if (!g.pts.has(t.identifier)) g.pts.set(t.identifier, { x: t.clientX, y: t.clientY });
+    };
+    if (e.changedTouches) for (const t of e.changedTouches) add(t);
+    if (e.touches) for (const t of e.touches) add(t);
+    const n = e.touches ? e.touches.length : 0;
+    if (n > g.max) g.max = n;
+    if (n > 3) g.ok = false;
+  }
+
+  function tooFar(e) {
+    const check = (list) => {
+      if (!list) return false;
+      for (const t of list) {
+        const p = g.pts.get(t.identifier);
+        if (!p) continue;
+        const dx = t.clientX - p.x, dy = t.clientY - p.y;
+        if (dx * dx + dy * dy > TAP_SLOP * TAP_SLOP) return true;
+      }
+      return false;
+    };
+    return check(e.touches) || check(e.changedTouches);
   }
 
   function arm() {
-    if (armed) return;
-    armed = true;
-    addEventListener("touchstart", onArmedStart, { capture: true, passive: false });
+    if (g.armed) return;
+    g.armed = true;
     addEventListener("touchend", onArmedEnd, { capture: true, passive: false });
-    addEventListener("touchcancel", onArmedCancel, { capture: true, passive: false });
-    addEventListener("touchmove", onArmedMove, { capture: true, passive: false });
+    addEventListener("touchcancel", onArmedEnd, { capture: true, passive: false });
     addEventListener("contextmenu", onArmedMenu, { capture: true });
   }
 
   function disarm() {
-    if (!armed) return;
-    armed = false;
-    removeEventListener("touchstart", onArmedStart, { capture: true, passive: false });
+    if (!g.armed) return;
+    g.armed = false;
     removeEventListener("touchend", onArmedEnd, { capture: true, passive: false });
-    removeEventListener("touchcancel", onArmedCancel, { capture: true, passive: false });
-    removeEventListener("touchmove", onArmedMove, { capture: true, passive: false });
+    removeEventListener("touchcancel", onArmedEnd, { capture: true, passive: false });
     removeEventListener("contextmenu", onArmedMenu, { capture: true });
   }
 
-  function tooFar(e) {
-    const t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
-    if (!t) return false;
-    const dx = t.clientX - g.x, dy = t.clientY - g.y;
-    return dx * dx + dy * dy > TAP_SLOP * TAP_SLOP;
-  }
-
-  function onPassiveStart(e) {
-    if (cfg.fullscreen) return;
-    if (armed) return; // 3 回目は非 passive 側
-    if (!e.touches || e.touches.length !== 1) { clearGesture(); return; }
-    const t = e.changedTouches[0];
-    const now = performance.now();
-    if (g.n > 0 && now - g.t > TAP_GAP) clearGesture();
-    g.ok = true;
-    g.x = t.clientX;
-    g.y = t.clientY;
-  }
-
-  function onPassiveMove(e) {
-    if (armed || !g.n && !e.touches) return;
-    if (g.n >= 0 && tooFar(e)) clearGesture();
-  }
-
-  function onPassiveEnd(e) {
-    if (cfg.fullscreen || armed) return;
-    if (e.touches && e.touches.length > 0) { clearGesture(); return; }
-    if (!g.ok) { clearGesture(); return; }
-    if (tooFar(e)) { clearGesture(); return; }
-    const now = performance.now();
-    g.n += 1;
-    g.t = now;
-    g.done = "";
-    if (g.n === 2) {
-      arm();
-      if (g.gap) clearTimeout(g.gap);
-      g.gap = setTimeout(() => clearGesture(), TAP_GAP);
-    } else if (g.n === 1) {
-      if (g.gap) clearTimeout(g.gap);
-      g.gap = setTimeout(() => clearGesture(), TAP_GAP);
-    } else {
-      clearGesture();
-    }
-  }
-
-  function onArmedStart(e) {
-    if (cfg.fullscreen) return;
-    if (!e.touches || e.touches.length !== 1) { clearGesture(); return; }
-    if (g.n !== 2) { clearGesture(); return; }
-    const t = e.changedTouches[0];
-    const now = performance.now();
-    if (now - g.t > TAP_GAP) { clearGesture(); return; }
-    g.x = t.clientX;
-    g.y = t.clientY;
-    g.ok = true;
-    if (g.gap) { clearTimeout(g.gap); g.gap = 0; }
+  function startHold() {
+    if (g.hold || !g.ok) return;
     g.hold = setTimeout(() => {
       g.hold = 0;
       g.done = "hold";
@@ -356,39 +323,58 @@
     }, HOLD_MS);
   }
 
-  function onArmedMove(e) {
-    if (tooFar(e)) {
-      if (g.hold) { clearTimeout(g.hold); g.hold = 0; }
-      g.ok = false;
-      clearGesture();
-    }
+  function stopHold() {
+    if (g.hold) { clearTimeout(g.hold); g.hold = 0; }
   }
 
-  function onArmedEnd(e) {
-    if (e.touches && e.touches.length > 0) { clearGesture(); return; }
-    if (g.done === "hold") {
-      e.preventDefault();
-      clearGesture();
-      return;
-    }
-    if (g.hold) { clearTimeout(g.hold); g.hold = 0; }
-    if (!g.ok || tooFar(e) || g.n !== 2) { clearGesture(); return; }
-    e.preventDefault();
-    g.done = "tap";
-    swapHalf();
+  function onStart(e) {
+    if (cfg.fullscreen) return;
+    remember(e);
+    if (tooFar(e)) { clearGesture(); return; }
+    const n = e.touches ? e.touches.length : 0;
+    if (n === 3 && g.ok) { arm(); startHold(); }
+    else { stopHold(); if (n > 3) disarm(); }
+  }
+
+  function onMove(e) {
+    if (!g.pts.size) return;
+    remember(e);
+    if (tooFar(e)) clearGesture();
+  }
+
+  function onEnd(e) {
+    if (cfg.fullscreen) return;
+    if (g.armed) return;
+    remember(e);
+    if (e.touches && e.touches.length > 0) return;
     clearGesture();
   }
 
-  function onArmedCancel() { clearGesture(); }
+  function finish(e) {
+    const held = g.done === "hold";
+    const tap = g.ok && g.max === 3 && !tooFar(e) && !held;
+    if (held || tap) e.preventDefault();
+    if (tap) { g.done = "tap"; swapHalf(); }
+    clearGesture();
+  }
+
+  function onArmedEnd(e) {
+    remember(e);
+    if (tooFar(e)) { clearGesture(); return; }
+    const n = e.touches ? e.touches.length : 0;
+    if (n !== 3) stopHold();
+    if (n > 0) return;
+    finish(e);
+  }
 
   function onArmedMenu(e) {
     if (g.done === "hold") e.preventDefault();
   }
 
-  addEventListener("touchstart", onPassiveStart, { capture: true, passive: true });
-  addEventListener("touchmove", onPassiveMove, { capture: true, passive: true });
-  addEventListener("touchend", onPassiveEnd, { capture: true, passive: true });
-  addEventListener("touchcancel", onPassiveEnd, { capture: true, passive: true });
+  addEventListener("touchstart", onStart, { capture: true, passive: true });
+  addEventListener("touchmove", onMove, { capture: true, passive: true });
+  addEventListener("touchend", onEnd, { capture: true, passive: true });
+  addEventListener("touchcancel", onEnd, { capture: true, passive: true });
   addEventListener("scroll", onScroll, { capture: true, passive: true });
   addEventListener("resize", onResize);
   if (window.visualViewport) {
@@ -398,14 +384,14 @@
 
   const state = () => ({
     on: cfg.on, coverage: cfg.coverage, fullscreen: cfg.fullscreen, ratio: cfg.ratio,
-    measures, hasOverlay: !!ov, anims: anims.length, rects: span ? span.rects.length : 0, gesture: { n: g.n, done: g.done, armed }
+    measures, hasOverlay: !!ov, anims: anims.length, rects: span ? span.rects.length : 0, gesture: { max: g.max, done: g.done, armed: g.armed }
   });
 
   globalThis.__lhma = {
     apply, toggleOn, swapHalf, setFullscreen, startPlate, stopPlate, applyMask, followScroll,
     state, get overlay() { return ov; }, get animations() { return anims; },
     get rects() { return span ? span.rects : []; }, get cfg() { return cfg; },
-    TAP_SLOP, TAP_GAP, HOLD_MS
+    TAP_SLOP, HOLD_MS
   };
 
   if (api && api.storage) {

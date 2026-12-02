@@ -31,12 +31,14 @@ export const stub = `
   })();`;
 
 export const touchHelpers = `
-  window.__touch = (type, x, y) => {
-    const target = document.elementFromPoint(x, y) || document.documentElement;
-    const touch = new Touch({ identifier: 1, target, clientX: x, clientY: y, pageX: x + scrollX, pageY: y + scrollY, screenX: x, screenY: y, radiusX: 2, radiusY: 2, force: 1 });
-    const hanging = (type === "touchend" || type === "touchcancel") ? [] : [touch];
-    const ev = new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: hanging, targetTouches: hanging, changedTouches: [touch] });
-    return target.dispatchEvent(ev);
+  window.__touches = (type, pts, hangingPts) => {
+    const target = document.elementFromPoint(pts[0].x, pts[0].y) || document.documentElement;
+    const make = (p) => new Touch({ identifier: p.id, target, clientX: p.x, clientY: p.y, pageX: p.x + scrollX, pageY: p.y + scrollY, screenX: p.x, screenY: p.y, radiusX: 2, radiusY: 2, force: 1 });
+    const changed = pts.map(make);
+    const hanging = (hangingPts || []).map(make);
+    const ev = new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: hanging, targetTouches: hanging, changedTouches: changed });
+    const ok = target.dispatchEvent(ev);
+    return { ok, prevented: ev.defaultPrevented };
   };
 `;
 
@@ -60,43 +62,49 @@ export async function openPage(browser, { w = MOBILE.width, h = MOBILE.height, d
 export const setCfg = (page, cfg) => page.evaluate((c) => browser.storage.local.set({ lhma: c }), cfg);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+function ptsAt(x, y, n) {
+  return Array.from({ length: n }, (_, i) => ({ id: i + 1, x: x + i * 20, y: y + (i % 2) * 12 }));
+}
+
+export async function fingerStart(page, pts) {
+  return page.evaluate((pts) => __touches("touchstart", pts, pts), pts);
+}
+
+export async function fingerEnd(page, pts) {
+  return page.evaluate((pts) => __touches("touchend", pts, []), pts);
+}
+
 export async function tap(page, x, y) {
-  await page.evaluate(({ x, y }) => { __touch("touchstart", x, y); }, { x, y });
+  const pts = ptsAt(x, y, 1);
+  await fingerStart(page, pts);
   await page.waitForTimeout(40);
-  const prevented = await page.evaluate(({ x, y }) => {
-    const target = document.elementFromPoint(x, y) || document.documentElement;
-    const touch = new Touch({ identifier: 1, target, clientX: x, clientY: y, pageX: x + scrollX, pageY: y + scrollY, screenX: x, screenY: y, radiusX: 2, radiusY: 2, force: 1 });
-    const ev = new TouchEvent("touchend", { bubbles: true, cancelable: true, composed: true, touches: [], targetTouches: [], changedTouches: [touch] });
-    const ok = target.dispatchEvent(ev);
-    return { ok, prevented: ev.defaultPrevented };
-  }, { x, y });
-  return prevented;
+  const ev = await fingerEnd(page, pts);
+  return ev;
 }
 
-export async function tripleTap(page, x, y, gap = 180) {
-  const evs = [];
-  for (let i = 0; i < 3; i++) {
-    evs.push(await tap(page, x, y));
-    if (i < 2) await page.waitForTimeout(gap);
-  }
+export async function twoFingerTap(page, x, y) {
+  const pts = ptsAt(x, y, 2);
+  await fingerStart(page, pts);
+  await page.waitForTimeout(40);
+  const ev = await fingerEnd(page, pts);
   await page.waitForTimeout(80);
-  return evs;
+  return ev;
 }
 
-export async function tripleTapHold(page, x, y, hold = 600, gap = 180) {
-  for (let i = 0; i < 2; i++) {
-    await tap(page, x, y);
-    await page.waitForTimeout(gap);
-  }
-  await page.evaluate(({ x, y }) => { __touch("touchstart", x, y); }, { x, y });
+export async function threeFingerTap(page, x, y) {
+  const pts = ptsAt(x, y, 3);
+  await fingerStart(page, pts);
+  await page.waitForTimeout(40);
+  const ev = await fingerEnd(page, pts);
+  await page.waitForTimeout(80);
+  return ev;
+}
+
+export async function threeFingerHold(page, x, y, hold = 600) {
+  const pts = ptsAt(x, y, 3);
+  await fingerStart(page, pts);
   await page.waitForTimeout(hold);
-  const ev = await page.evaluate(({ x, y }) => {
-    const target = document.elementFromPoint(x, y) || document.documentElement;
-    const touch = new Touch({ identifier: 1, target, clientX: x, clientY: y, pageX: x + scrollX, pageY: y + scrollY, screenX: x, screenY: y, radiusX: 2, radiusY: 2, force: 1 });
-    const e = new TouchEvent("touchend", { bubbles: true, cancelable: true, composed: true, touches: [], targetTouches: [], changedTouches: [touch] });
-    target.dispatchEvent(e);
-    return { prevented: e.defaultPrevented };
-  }, { x, y });
+  const ev = await fingerEnd(page, pts);
   await page.waitForTimeout(80);
   return ev;
 }

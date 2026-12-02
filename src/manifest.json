@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "行の半分マスク Android",
-  "version": "1.0.0",
-  "description": "Android 版 Firefox 向けです。横書きの行の半分を、GPU で動く縞の板を窓から覗く形で覆います。3 回タップで上下の入れ替え、3 回目を長押しでオンオフ。設定から全画面も出せます。",
+  "version": "1.1.0",
+  "description": "Android 版 Firefox 向けです。横書きの行の半分を、GPU で動く縞の板を窓から覗く形で覆います。三本指タップで上下の入れ替え、三本指の長押しでオンオフ。設定から全画面も出せます。",
   "browser_specific_settings": {
     "gecko": {
       "id": "line.half.mask.android@kofu.com",

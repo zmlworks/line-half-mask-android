@@ -1,7 +1,7 @@
 // 行の半分マスク Android の確認（Firefox、縦長のタッチ画面）。使い方: node tests/test.mjs
 import fs from "fs";
 import path from "path";
-import { firefox, openPage, setCfg, sleep, tripleTap, tripleTapHold, tap, freeze, root, srcDir, stub } from "./lib.mjs";
+import { firefox, openPage, setCfg, sleep, threeFingerTap, threeFingerHold, twoFingerTap, tap, freeze, root, srcDir, stub } from "./lib.mjs";
 
 let n = 0, fails = 0;
 const ok = (c, msg, info) => {
@@ -130,27 +130,35 @@ const browser = await firefox.launch();
 }
 
 {
-  // 3 回タップで上下、3 回目の長押しでオンオフ。ふだんのタップは preventDefault しない
+  // 三本指タップで上下、三本指の長押しでオンオフ。1 本指・2 本指では動かない
   const { ctx, page } = await openPage(browser);
   await setCfg(page, { on: true, coverage: "bottom", wa: 5, wb: 5, speed: 0, rot: false });
   await page.waitForTimeout(200);
   const x = 200, y = 400;
   const first = await tap(page, x, y);
-  ok(!first.prevented, "1 回目のタップでは preventDefault しない", first);
-  await page.waitForTimeout(700);
-  const evs = await tripleTap(page, x, y);
+  const after1 = await page.evaluate(() => ({ on: __lhma.cfg.on, coverage: __lhma.cfg.coverage }));
+  ok(!first.prevented && after1.coverage === "bottom" && after1.on, "1 本指タップでは preventDefault せず、状態も変わらない", { first, after1 });
+  const twice = [];
+  for (let i = 0; i < 3; i++) { twice.push(await tap(page, x, y)); await page.waitForTimeout(180); }
+  const afterSeq = await page.evaluate(() => ({ on: __lhma.cfg.on, coverage: __lhma.cfg.coverage }));
+  ok(twice.every((e) => !e.prevented) && afterSeq.coverage === "bottom" && afterSeq.on, "1 本指を 3 回続けても反応しない", { twice, afterSeq });
+  const two = await twoFingerTap(page, x, y);
+  const after2 = await page.evaluate(() => ({ on: __lhma.cfg.on, coverage: __lhma.cfg.coverage }));
+  ok(!two.prevented && after2.coverage === "bottom", "2 本指タップでは preventDefault せず、入れ替わらない", { two, after2 });
+  const ev = await threeFingerTap(page, x, y);
   const cov = await page.evaluate(() => __lhma.cfg.coverage);
-  ok(cov === "top", "3 回タップで上半分に入れ替わる", { cov, evs });
-  ok(evs[0].prevented === false && evs[1].prevented === false && evs[2].prevented === true, "成立した 3 回目だけ preventDefault", evs);
-  const evs2 = await tripleTap(page, x, y);
+  ok(cov === "top", "三本指タップで上半分に入れ替わる", { cov, ev });
+  ok(ev.prevented === true, "成立した三本指タップだけ preventDefault", ev);
+  const ev2 = await threeFingerTap(page, x, y);
   const cov2 = await page.evaluate(() => __lhma.cfg.coverage);
-  ok(cov2 === "bottom", "もう一度 3 回タップすると下半分に戻る", { cov2, evs2 });
-  const hold = await tripleTapHold(page, x, y, 600);
+  ok(cov2 === "bottom", "もう一度の三本指タップで下半分に戻る", { cov2, ev2 });
+  const hold = await threeFingerHold(page, x, y, 600);
   const off = await page.evaluate(() => ({ on: __lhma.cfg.on, has: !!__lhma.overlay }));
-  ok(!off.on && !off.has, "3 回目の長押しでオフになる", { hold, off });
-  const hold2 = await tripleTapHold(page, x, y, 600);
+  ok(!off.on && !off.has, "三本指の長押しでオフになる", { hold, off });
+  ok(hold.prevented === true, "成立した三本指の長押しで preventDefault", hold);
+  const hold2 = await threeFingerHold(page, x, y, 600);
   const on = await page.evaluate(() => ({ on: __lhma.cfg.on, has: !!__lhma.overlay, anims: __lhma.animations.length }));
-  ok(on.on && on.has && on.anims >= 1, "もう一度の長押しでオンに戻る", { hold2, on });
+  ok(on.on && on.has && on.anims >= 1, "もう一度の三本指の長押しでオンに戻る", { hold2, on });
   await ctx.close();
 }
 
