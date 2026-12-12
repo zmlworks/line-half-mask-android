@@ -6,6 +6,8 @@
     const el = document.querySelector('input[name="' + name + '"][value="' + v + '"]');
     if (el) el.checked = true;
   };
+  const COL = ["ca", "cb", "orbColor", "sparkColor"], RGB = ["R", "G", "B"];
+  const hexOf = (k) => "#" + RGB.map((c) => Math.max(0, Math.min(255, Math.round(Number($(k + c).value) || 0))).toString(16).padStart(2, "0")).join("");
   const radioVal = (name) => {
     const el = document.querySelector('input[name="' + name + '"]:checked');
     return el ? el.value : null;
@@ -15,8 +17,13 @@
     radio("coverage", cfg.coverage);
     $("ratio").value = cfg.ratio;
     radio("mode", String(cfg.mode));
-    $("ca").value = cfg.ca;
-    $("cb").value = cfg.cb;
+    for (const k of COL) { const n = parseInt(cfg[k].slice(1), 16); RGB.forEach((c, i) => { $(k + c).value = (n >> (16 - 8 * i)) & 255; }); }
+    radio("onMode", cfg.onMode);
+    $("orbDir").value = cfg.orbDir;
+    $("orbSpeed").value = cfg.orbSpeed;
+    $("orbScale").value = cfg.orbScale;
+    for (const k of ["pa", "pb", "pc", "eng"]) $(k).checked = cfg[k];
+    $("engRatio").value = cfg.engRatio;
     $("wa").value = cfg.wa;
     $("wb").value = cfg.wb;
     $("speed").value = cfg.speed;
@@ -56,8 +63,17 @@
       coverage: radioVal("coverage") || "bottom",
       ratio: $("ratio").value,
       mode: radioVal("mode") === "1" ? 1 : 0,
-      ca: $("ca").value,
-      cb: $("cb").value,
+      ca: hexOf("ca"),
+      cb: hexOf("cb"),
+      onMode: radioVal("onMode") || "mask",
+      orbDir: $("orbDir").value,
+      orbSpeed: $("orbSpeed").value,
+      orbScale: $("orbScale").value,
+      orbColor: hexOf("orbColor"),
+      sparkColor: hexOf("sparkColor"),
+      pa: $("pa").checked, pb: $("pb").checked, pc: $("pc").checked,
+      eng: $("eng").checked,
+      engRatio: $("engRatio").value,
       wa: $("wa").value,
       wb: $("wb").value,
       speed: $("speed").value,
@@ -78,15 +94,14 @@
   $("toggle").addEventListener("click", async () => {
     const cur = await read();
     const on = !(cur.on && cur.coverage !== "off");
-    await write({ on, coverage: on && cur.coverage === "off" ? "bottom" : cur.coverage, fullscreen: false });
+    await write({ on, coverage: on && (cur.coverage === "off" || (cur.onMode === "orb" && cur.coverage === "full")) ? "bottom" : cur.coverage, fullscreen: false });
   });
   $("fullscreen").addEventListener("click", async () => {
     await write({ fullscreen: true });
   });
 
   for (const el of document.querySelectorAll("input, select")) {
-    const ev = el.type === "number" || el.type === "color" ? "change" : "change";
-    el.addEventListener(ev, () => { fromForm(); });
+    el.addEventListener("change", () => { fromForm(); });
   }
 
   read().then(fill);

@@ -37,14 +37,9 @@
       background: #fff;
       color: #111;
     }
-    input[type="color"] {
-      width: 52px;
-      height: 44px;
-      padding: 0;
-      border: 1px solid #bbb;
-      border-radius: 8px;
-      background: #fff;
-    }
+    .rgb { display: flex; gap: 8px; }
+    .rgb label { flex: 1; display: flex; align-items: center; gap: 4px; }
+    .rgb label > span { font-weight: 600; font-size: 0.9rem; }
     .row {
       display: flex;
       gap: 8px;
@@ -103,7 +98,7 @@
 <body>
   <h1>行の半分マスク Android</h1>
   <p id="status"></p>
-  <p class="note">三本指でタップすると、隠す上下が入れ替わります。三本指のまま長押しすると、マスクのオンとオフが切り替わります。1 本指のタップやスクロール、ピンチはそのまま使えます。</p>
+  <p class="note">三本指でタップすると、隠す上下が入れ替わります。三本指のまま長押しすると、マスクのオンとオフが切り替わります（オンにしたときに入るモードは下で選べます）。1 本指のタップやスクロール、ピンチはそのまま使えます。</p>
 
   <h2>隠す範囲</h2>
   <div class="radios" role="radiogroup" aria-label="隠す範囲">
@@ -118,7 +113,37 @@
     <input id="ratio" type="number" min="50" max="90" step="1" value="50">
   </label>
   <p class="note">50 から 90 までの整数です。50 なら各行の半分です。</p>
+  <div class="radios" role="radiogroup" aria-label="オンにしたときのモード">
+    <span>オンにしたときのモード（三本指の長押し）</span>
+    <label><input type="radio" name="onMode" value="mask">マスク（上下の入れ替えは三本指タップ）</label>
+    <label><input type="radio" name="onMode" value="orb">玉（隙間を玉が流れ、上下が交互に入れ替わる）</label>
+  </div>
   <button type="button" id="toggle">マスクをオンにする</button>
+
+  <h2>玉</h2>
+  <p class="note">玉モードでオンにすると、画面の一番上の行の上半分から玉が流れ始めます。1 回流れるごとに上下を入れ替えて、1 行ずつ下の隙間へ進みます。画面の下まで来たら、指でスクロールして次の行が見えると続きます。最初からにするには、三本指の長押しでオフにしてからオンにします。</p>
+  <div class="row">
+    <label class="field"><span>流れる向き</span>
+      <select id="orbDir">
+        <option value="rtl">右から左</option>
+        <option value="ltr">左から右</option>
+      </select>
+    </label>
+    <label class="field"><span>速さ（実ピクセル毎秒）</span><input type="number" id="orbSpeed" min="20" max="5000"></label>
+  </div>
+  <label class="block"><span>玉の大きさ（倍、0.5〜3）</span><input type="number" id="orbScale" min="0.5" max="3" step="0.1"></label>
+  <div class="field"><span>玉の色（RGB、0〜255）</span><div class="rgb"><label><span>R</span><input type="number" id="orbColorR" min="0" max="255" aria-label="玉の色 R"></label><label><span>G</span><input type="number" id="orbColorG" min="0" max="255" aria-label="玉の色 G"></label><label><span>B</span><input type="number" id="orbColorB" min="0" max="255" aria-label="玉の色 B"></label></div></div>
+  <p class="note">玉は半透明です。</p>
+  <div class="field"><span>きらめきの色（RGB、0〜255）</span><div class="rgb"><label><span>R</span><input type="number" id="sparkColorR" min="0" max="255" aria-label="きらめきの色 R"></label><label><span>G</span><input type="number" id="sparkColorG" min="0" max="255" aria-label="きらめきの色 G"></label><label><span>B</span><input type="number" id="sparkColorB" min="0" max="255" aria-label="きらめきの色 B"></label></div></div>
+  <p class="note">きらめきは、玉の下の字がこの色で光るものです。</p>
+
+  <h2>句点（。 .）を目立たせる</h2>
+  <label class="check"><input type="checkbox" id="pa">A 赤い字</label>
+  <label class="check"><input type="checkbox" id="pb">B 赤い縦線</label>
+  <label class="check"><input type="checkbox" id="pc">C 穴を開ける</label>
+  <h2>英文の境目</h2>
+  <label class="check"><input type="checkbox" id="eng">英文の単語で、上下の境目を下げる</label>
+  <label class="block"><span>境目の位置（上からパーセント、50〜85）</span><input type="number" id="engRatio" min="50" max="85"></label>
 
   <h2>全画面</h2>
   <p class="note">縞が画面全体を覆い、下のページは操作できません。画面のどこかをタップすると終わります。</p>
@@ -130,9 +155,9 @@
     <label><input type="radio" name="mode" value="0">白黒</label>
     <label><input type="radio" name="mode" value="1">二色</label>
   </div>
-  <div class="row" id="colors">
-    <label class="field"><span>色 A</span><input type="color" id="ca"></label>
-    <label class="field"><span>色 B</span><input type="color" id="cb"></label>
+  <div id="colors">
+    <div class="field"><span>色 A（RGB、0〜255）</span><div class="rgb"><label><span>R</span><input type="number" id="caR" min="0" max="255" aria-label="色 A R"></label><label><span>G</span><input type="number" id="caG" min="0" max="255" aria-label="色 A G"></label><label><span>B</span><input type="number" id="caB" min="0" max="255" aria-label="色 A B"></label></div></div>
+    <div class="field"><span>色 B（RGB、0〜255）</span><div class="rgb"><label><span>R</span><input type="number" id="cbR" min="0" max="255" aria-label="色 B R"></label><label><span>G</span><input type="number" id="cbG" min="0" max="255" aria-label="色 B G"></label><label><span>B</span><input type="number" id="cbB" min="0" max="255" aria-label="色 B B"></label></div></div>
   </div>
   <div class="row">
     <label class="field"><span>A の幅（ピクセル）</span><input type="number" id="wa" min="1" max="200"></label>

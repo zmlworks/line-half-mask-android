@@ -1,4 +1,4 @@
-// 保存する値の型と範囲。engine の設定に、行マスク用の項目を足す。
+// 保存する値の型と範囲。engine の設定に、行マスク・玉・句点・英文の境目の項目を足す。
 (() => {
   if (globalThis.LhmaSettings) return;
   const E = globalThis.StripeWanderEngine;
@@ -13,8 +13,22 @@
     angle: 0,
     rndFlow: false,
     rndRot: false,
-    rndWander: false
+    rndWander: false,
+    onMode: "mask",
+    orbDir: "rtl",
+    orbSpeed: 500,
+    orbScale: 2,
+    orbColor: "#ff4000",
+    sparkColor: "#ffb000",
+    pa: false,
+    pb: false,
+    pc: false,
+    eng: false,
+    engRatio: 70
   };
+  const color = (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d);
+  const num = (v, d, lo, hi, step = 1) => { const n = Number(v); return Number.isFinite(n) && v !== "" && v != null ? Math.max(lo, Math.min(hi, Math.round(n / step) * step)) : d; };
+  const bool = (v, d) => (typeof v === "boolean" ? v : d);
 
   function normalize(c) {
     c = c || {};
@@ -24,7 +38,16 @@
       on: typeof c.on === "boolean" ? c.on : Dextra.on,
       fullscreen: typeof c.fullscreen === "boolean" ? c.fullscreen : Dextra.fullscreen,
       coverage: COVER.includes(c.coverage) ? c.coverage : Dextra.coverage,
-      ratio: Number.isFinite(ratio) ? Math.max(50, Math.min(90, ratio)) : Dextra.ratio
+      ratio: Number.isFinite(ratio) ? Math.max(50, Math.min(90, ratio)) : Dextra.ratio,
+      onMode: c.onMode === "orb" ? "orb" : "mask",
+      orbDir: c.orbDir === "ltr" ? "ltr" : "rtl",
+      orbSpeed: num(c.orbSpeed, Dextra.orbSpeed, 20, 5000),
+      orbScale: Math.round(num(c.orbScale, Dextra.orbScale, 0.5, 3, 0.1) * 10) / 10,
+      orbColor: color(c.orbColor, Dextra.orbColor),
+      sparkColor: color(c.sparkColor, Dextra.sparkColor),
+      pa: bool(c.pa, Dextra.pa), pb: bool(c.pb, Dextra.pb), pc: bool(c.pc, Dextra.pc),
+      eng: bool(c.eng, Dextra.eng),
+      engRatio: num(c.engRatio, Dextra.engRatio, 50, 85)
     });
   }
 

@@ -3,6 +3,7 @@
 // 窓は見える行（その上下 1 画面ぶん）に限る。文書のスクロール中はマスクの位置だけずらして追従する。
 // 三本指タップで上下の入れ替え、三本指の長押しでオンオフ。preventDefault は、三本指と分かったときだけ使う。
 // 全画面モードは窓を外して板を画面全体に出し、どこかをタップすると終わる。下のページは操作できない。
+// 句点（A 赤い字・B 赤い縦線・C 穴）と英文の境目、玉（隙間を流れる半透明の玉と、その下の字のきらめき）は、パソコン版 1.0.97 と同じ作り。
 (() => {
   if (globalThis.__lhma) return;
   if (window !== window.top) return;
@@ -10,7 +11,7 @@
   const S = globalThis.LhmaSettings;
   const L = globalThis.LineHalfMaskLines;
   const api = globalThis.browser || globalThis.chrome;
-  const Z = "2147483647";
+  const Z = 2147483647;
   const TAP_SLOP = 32;
   const HOLD_MS = 500;
   const MARGIN = 0.4;
@@ -19,9 +20,13 @@
   let ov = null, stage = null, sim = null, anims = [];
   let planTimer = 0, resizeTimer = 0, measureTimer = 0, measuredAt = 0, measures = 0;
   let maskUrl = "", span = null, lastHalf = "bottom";
-  let mo = null;
+  let mo = null, marksEl = null;
+  let orbOn = false, orbIdle = false, orbEl = null, orbTimer = 0, orbRow = 0, orbPhase = "bottom";
 
-  const own = (el) => !!ov && el && (el === ov || ov.contains(el));
+  const inside = (box, el) => !!box && (el === box || box.contains(el));
+  const own = (el) => !!el && (inside(ov, el) || inside(orbEl, el) || inside(marksEl, el));
+  const half = () => cfg.coverage === "top" || cfg.coverage === "bottom";
+  const dpr = () => window.devicePixelRatio || 1;
   const active = () => !!(cfg.on && cfg.coverage !== "off");
 
   // ---- 縞の板（動きは transform のアニメーションだけ。毎フレームの JS はなし）----
@@ -49,7 +54,8 @@
     anims = [];
     if (maskUrl) { URL.revokeObjectURL(maskUrl); maskUrl = ""; }
     if (ov) ov.remove();
-    ov = stage = sim = span = null;
+    if (marksEl) marksEl.remove();
+    ov = stage = sim = span = marksEl = null;
     if (mo) { mo.disconnect(); mo = null; }
   }
 
@@ -100,6 +106,7 @@
     ov.style.setProperty("-webkit-mask-position", v, "important");
   }
 
+  // 窓は白、穴（句点の C と、英文で覆いから外す帯）は黒。輝度のマスクなので、黒を後から塗ると窓に穴が開く。
   function applyMask() {
     if (!ov || cfg.fullscreen) { if (ov && cfg.fullscreen) clearMask(); return; }
     if (!active()) { stopPlate(); return; }
@@ -107,14 +114,20 @@
     measuredAt = performance.now();
     const W = innerWidth, H = innerHeight, sx = scrollX, sy = scrollY;
     const padX = W, padY = H;
-    const lines = L.collectLines(own);
-    const rects = L.bands(lines, { left: -padX, top: -padY, right: W + padX, bottom: H + padY }, cfg.coverage, cfg.ratio);
-    const sw = W + 2 * padX, sh = H + 2 * padY;
-    let body = "";
-    for (const r of rects) {
-      body += "<rect x=\"" + (r.left + padX).toFixed(2) + "\" y=\"" + (r.top + padY).toFixed(2) +
-        "\" width=\"" + r.width.toFixed(2) + "\" height=\"" + r.height.toFixed(2) + "\" fill=\"#fff\"/>";
+    const view = { left: -padX, top: -padY, right: W + padX, bottom: H + padY };
+    const punct = cfg.pa || cfg.pb || cfg.pc, eng = cfg.eng && half();
+    const lines = L.collectLines(own, punct || eng ? { view, punct, eng } : null);
+    const rects = L.bands(lines, view, cfg.coverage, cfg.ratio), holes = [];
+    if (cfg.pc) for (const m of lines.marks) holes.push(...cut(m, rects));
+    if (eng) {
+      const eb = L.englishBands(lines, lines.words, cfg.coverage, cfg.ratio, cfg.engRatio);
+      rects.push(...eb.add);
+      for (const c of eb.cut) holes.push(...cut({ left: c.left, top: c.top, width: c.width, height: c.height }, rects));
     }
+    const sw = W + 2 * padX, sh = H + 2 * padY;
+    const rect = (r, fill) => "<rect x=\"" + (r.left + padX).toFixed(2) + "\" y=\"" + (r.top + padY).toFixed(2) +
+      "\" width=\"" + r.width.toFixed(2) + "\" height=\"" + r.height.toFixed(2) + "\" fill=\"" + fill + "\"/>";
+    const body = rects.map((r) => rect(r, "#fff")).join("") + holes.map((r) => rect(r, "#000")).join("");
     const svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + sw + "\" height=\"" + sh +
       "\" viewBox=\"0 0 " + sw + " " + sh + "\">" + body + "</svg>";
     if (maskUrl) URL.revokeObjectURL(maskUrl);
@@ -127,9 +140,71 @@
     ov.style.setProperty("-webkit-mask-size", size, "important");
     ov.style.setProperty("mask-repeat", "no-repeat", "important");
     ov.style.setProperty("-webkit-mask-repeat", "no-repeat", "important");
-    ov.style.setProperty("mask-mode", "alpha", "important");
+    ov.style.setProperty("mask-mode", "luminance", "important");
     setMaskPos(-padX, -padY);
-    span = { rects, sx, sy, padX, padY, W, H, top: sy - padY, bottom: sy + H + padY, left: sx - padX, right: sx + W + padX };
+    const doc = (l) => ({ row: l.row, left: l.left + sx, top: l.top + sy, right: l.right + sx, bottom: l.bottom + sy });
+    span = { rects, holes, sx, sy, padX, padY, W, H, top: sy - padY, bottom: sy + H + padY, left: sx - padX, right: sx + W + padX,
+      lines: orbOn ? lines.map(doc) : null, marks: lines.marks };
+    drawMarks(lines.marks.map((m) => ({ x: m.left + sx, y: m.top + sy, h: m.height, ch: m.ch, el: m.el })));
+    if (orbIdle) setTimeout(resumeOrb);
+  }
+
+  // 句点の四角 m と、窓 rects（どちらもビューポート座標）の重なり。穴は窓の中だけにする。
+  function cut(m, rects) {
+    const out = [];
+    for (const r of rects) {
+      const x0 = Math.max(m.left, r.left), y0 = Math.max(m.top, r.top);
+      const x1 = Math.min(m.left + m.width, r.left + r.width), y1 = Math.min(m.top + m.height, r.top + r.height);
+      if (x1 > x0 && y1 > y0) out.push({ left: x0, top: y0, width: x1 - x0, height: y1 - y0 });
+    }
+    return out;
+  }
+
+  // ---- 句点の A 赤い字・B 赤い縦線（窓の上に重ねる。文書の座標なので、スクロールは合成の側でついてくる）----
+  const css = (el, text) => { el.style.cssText = (text + ";").replace(/;/g, "!important;"); };
+  const inkW = new Map();
+  let inkCtx = null;
+  // 字の墨の中心（四角の左端から）。「。」は字の枠の左下寄りにあるので、縦線を墨の位置に合わせるのに使う。
+  function inkCenter(st, ch) {
+    const font = st.fontStyle + " " + st.fontWeight + " " + st.fontSize + " " + st.fontFamily, key = font + ch;
+    let v = inkW.get(key);
+    if (v === undefined) {
+      inkCtx = inkCtx || document.createElement("canvas").getContext("2d");
+      inkCtx.font = font;
+      const t = inkCtx.measureText(ch);
+      inkW.set(key, v = (t.actualBoundingBoxRight - t.actualBoundingBoxLeft) / 2);
+    }
+    return v;
+  }
+
+  function drawMarks(marks) {
+    if (!cfg.pa && !cfg.pb) { if (marksEl) { marksEl.remove(); marksEl = null; } return; }
+    if (!marksEl) {
+      marksEl = document.createElement("div");
+      css(marksEl, "all:initial;position:absolute;left:0;top:0;width:1px;height:1px;pointer-events:none;display:block;z-index:" + Z);
+      document.documentElement.appendChild(marksEl);
+    }
+    const frag = document.createDocumentFragment(), styles = new Map(), w = 2 / dpr();
+    for (const m of marks) {
+      let st = styles.get(m.el);
+      if (!st) styles.set(m.el, st = getComputedStyle(m.el));
+      if (cfg.pb) {
+        const d = document.createElement("div");
+        css(d, "all:initial;position:absolute;left:" + (m.x + inkCenter(st, m.ch) - w / 2) + "px;top:" + m.y + "px;width:" + w + "px;height:" + m.h + "px;display:block;background:#ff0000");
+        frag.appendChild(d);
+      }
+      if (cfg.pa) frag.appendChild(glyph(m.x, m.y, m.h, m.ch, st, "#ff0000"));
+    }
+    marksEl.replaceChildren(frag);
+  }
+
+  // 元の字と同じ書体・大きさの字を、測った位置（文書の座標）に置く。
+  function glyph(x, y, h, ch, st, color) {
+    const d = document.createElement("div");
+    css(d, "all:initial;position:absolute;left:" + x + "px;top:" + y + "px;display:block;white-space:pre;color:" + color + ";line-height:" + h + "px;" +
+      "font-family:" + st.fontFamily + ";font-size:" + st.fontSize + ";font-weight:" + st.fontWeight + ";font-style:" + st.fontStyle);
+    d.textContent = ch;
+    return d;
   }
 
   function followScroll() {
@@ -194,15 +269,121 @@
     const was = cfg.fullscreen;
     cfg.fullscreen = on;
     if (on) {
+      stopOrb(false);
       if (!ov) startPlate();
       else { unbindFullscreen(); bindFullscreen(); }
     } else if (was) {
       unbindFullscreen();
       if (!active()) stopPlate();
-      else applyMask();
+      else { applyMask(); ensureOrb(); }
     }
     if (persist !== false) save({ fullscreen: cfg.fullscreen });
     return cfg.fullscreen;
+  }
+
+  // ---- 玉 ----
+  // 上下モードで、見えている隙間（上を隠す行の下半分と、下を隠す行の上半分のあいだ）を、半透明で縁のはっきりした玉が流れる（既定は右から左）。
+  // 玉の下の字は、きらめきの色で光る。1 回流れ終わるたびに上下を入れ替え（隙間が 1 行下に移る）、画面の下まで来たら、スクロールで次の行が見えるまで待つ。
+  // 玉ときらめきは窓の重ね（Z）の 1 つ下なので、マスクに隠れた部分には出ない。重ねは操作を受けないので、指でのスクロールはそのまま使える。
+  const hidesTop = (r) => (r % 2 === 0) !== (cfg.coverage === "bottom");
+
+  function setPhase(c) {                       // 玉の交替。保存はしない（ほかのタブの向きは変えない）
+    cfg.coverage = lastHalf = c;
+    applyMask();
+  }
+  const flip = () => setPhase(cfg.coverage === "top" ? "bottom" : "top");
+
+  function stopOrb(restore) {
+    clearTimeout(orbTimer);
+    if (orbEl) { orbEl.remove(); orbEl = null; }
+    if (!orbOn) return;
+    orbOn = orbIdle = false;
+    if (restore && half() && cfg.coverage !== orbPhase && active() && !cfg.fullscreen) setPhase(orbPhase);
+  }
+
+  // 玉モードでマスクがオンなら、画面の一番上の行の上半分から流し始める。
+  function ensureOrb() {
+    if (cfg.onMode !== "orb" || !active() || cfg.fullscreen || !half()) { stopOrb(false); return; }
+    if (orbOn) return;
+    if (!ov) startPlate();
+    orbOn = true; orbIdle = false; orbPhase = cfg.coverage; orbRow = -Infinity;
+    orbEl = document.createElement("div");
+    orbEl.style.cssText = "all:initial;position:absolute;left:0;top:0;width:1px;height:1px;pointer-events:none;display:block";
+    document.documentElement.appendChild(orbEl);
+    applyMask();                                 // 行の位置つきで測り直す
+    nextPass(true);
+  }
+
+  function resumeOrb() {
+    if (!orbOn || !orbIdle) return;
+    orbIdle = false;
+    nextPass(false);
+  }
+
+  const boxOf = (ls) => ls && { h: ls.reduce((m, l) => m + l.bottom - l.top, 0) / ls.length, top: Math.min(...ls.map((l) => l.top)), bottom: Math.max(...ls.map((l) => l.bottom)), left: Math.min(...ls.map((l) => l.left)), right: Math.max(...ls.map((l) => l.right)) };
+
+  // 次の隙間を探して 1 回流す。first: 画面の一番上の行の上半分から。以降は 1 行ずつ下の隙間へ（必要なら入れ替えてから）。
+  function nextPass(first) {
+    if (!orbOn || !span || !span.lines) return;
+    const sx = scrollX, sy = scrollY, W = innerWidth, H = innerHeight, frac = cfg.ratio / 100, rows = new Map();
+    for (const l of span.lines) { if (!rows.has(l.row)) rows.set(l.row, []); rows.get(l.row).push(l); }
+    const hs = [...rows.values()].map((ls) => boxOf(ls).h).sort((p, q) => p - q), lh = hs[hs.length >> 1];   // ふつうの行の高さ（中央値）
+    for (const r of [...rows.keys()].sort((p, q) => p - q)) {
+      if (r < orbRow) continue;
+      const a = boxOf(rows.get(r));
+      if (first) {
+        const yB = a.top + (a.bottom - a.top) * (1 - frac);
+        if ((a.top + yB) / 2 < sy || a.top >= sy + H) continue;                  // 上半分の真ん中が画面に入っている、一番上の行
+        if (hidesTop(r)) flip();                                                 // その行の上半分が見えるように
+        return runPass(r - 1, lh, { yA: a.top, yB, cy: (a.top + yB) / 2, left: Math.max(a.left, sx), right: Math.min(a.right, sx + W) });
+      }
+      const b = boxOf(rows.get(r + 1));
+      if (!b || b.top <= a.top + (a.bottom - a.top) / 2) continue;              // 次の行が真下にない（段の終わりなど）
+      const yA = a.top + (a.bottom - a.top) * frac, yB = b.top + (b.bottom - b.top) * (1 - frac), cy = (yA + yB) / 2;
+      if (cy < sy || cy > sy + H) continue;
+      if (!hidesTop(r)) flip();
+      return runPass(r, lh, { yA, yB, cy, left: Math.max(Math.min(a.left, b.left), sx), right: Math.min(Math.max(a.right, b.right), sx + W) });
+    }
+    orbIdle = true;                                                              // 画面の下まで来た。スクロールで次の行が見えたら続ける
+    if (orbEl) orbEl.replaceChildren();
+  }
+
+  function runPass(r, lh, g) {
+    const speed = Math.max(1, cfg.orbSpeed / dpr());                            // 設定は実ピクセル毎秒
+    // 大きさは、画面の中のふつうの行の高さ（中央値）から決め（ふつうの大きさ D0）、設定の倍率を掛ける。
+    const D0 = lh * 1.35 + 4, D = D0 * cfg.orbScale, T = Math.max(0.3, (g.right - g.left) / speed);
+    // 広い隙間（見える高さが、玉の直径とふつうの大きさの両方より大きい）では、玉を 2 つ縦に並べて一緒に動かす。
+    const gap = g.yB - g.yA, cys = gap > Math.max(D, D0) ? [g.yA + D / 2, g.yB - D / 2] : [g.cy];
+    const [x0, x1] = cfg.orbDir === "ltr" ? [g.left, g.right] : [g.right, g.left];
+    const n = parseInt(cfg.orbColor.slice(1), 16), fill = "rgba(" + (n >> 16) + "," + ((n >> 8) & 255) + "," + (n & 255) + ",.5)";
+    const timing = { duration: T * 1000, easing: "linear", fill: "both" }, fade = [{ offset: 0.06, opacity: 1 }, { offset: 0.94, opacity: 1 }];
+    const frag = document.createDocumentFragment();
+    for (const cy of cys) {
+      const orb = document.createElement("div");
+      orb.style.cssText = "all:initial;position:absolute;left:0;top:" + (cy - D / 2) + "px;width:" + D + "px;height:" + D + "px;display:block;border-radius:50%;z-index:" + (Z - 1) + ";will-change:transform;background:" + fill;
+      orb.animate([{ transform: "translateX(" + (x0 - D / 2) + "px)", opacity: 0 }, ...fade, { transform: "translateX(" + (x1 - D / 2) + "px)", opacity: 0 }], timing);
+      frag.appendChild(orb);
+    }
+    // きらめき: 玉の通る帯の中に見えている字を 1 字ずつ測り、その位置に同じ書体・大きさの字をきらめきの色で置いて、玉の円で切り抜く。
+    const sx = scrollX, sy = scrollY, top = Math.min(...cys) - D / 2 - lh, bottom = Math.max(...cys) + D / 2 + lh;
+    const band = { left: g.left - D - sx, top: top - sy, right: g.right + D - sx, bottom: bottom - sy };
+    const ink = document.createElement("div"), styles = new Map();
+    ink.style.cssText = "all:initial;position:absolute;left:0;top:0;width:1px;height:1px;display:block;pointer-events:none;z-index:" + (Z - 1);
+    for (const c of L.collectLines(own, { band }).chars) {
+      let st = styles.get(c.el);
+      if (!st) styles.set(c.el, st = getComputedStyle(c.el));
+      ink.appendChild(glyph(c.left + sx, c.top + sy, c.height, c.ch, st, cfg.sparkColor));
+    }
+    const clip = (x) => "path('" + cys.map((cy) => "M" + (x - D / 2) + " " + cy + "a" + D / 2 + " " + D / 2 + " 0 1 0 " + D + " 0a" + D / 2 + " " + D / 2 + " 0 1 0 " + -D + " 0").join("") + "')";
+    ink.style.clipPath = clip(x0);
+    ink.animate([{ clipPath: clip(x0), opacity: 0 }, ...fade, { clipPath: clip(x1), opacity: 0 }], timing);
+    frag.appendChild(ink);
+    orbEl.replaceChildren(frag);
+    orbTimer = setTimeout(() => {
+      orbRow = r + 1;
+      flip();                                    // 交替: 次の隙間は 1 行下
+      nextPass(false);
+    }, T * 1000);
   }
 
   // ---- 設定の反映 ----
@@ -216,15 +397,20 @@
     const covChanged = next.coverage !== cfg.coverage || next.ratio !== cfg.ratio || next.on !== cfg.on;
     const fsChanged = next.fullscreen !== cfg.fullscreen;
     if (next.coverage === "top" || next.coverage === "bottom") lastHalf = next.coverage;
+    const prev = cfg;
     cfg = next;
     if (cfg.fullscreen) {
+      stopOrb(false);
       if (!ov || plateChanged || fsChanged) startPlate();
       return;
     }
     if (fsChanged && ov) unbindFullscreen();
-    if (!active()) { stopPlate(); return; }
+    if (!active()) { stopOrb(false); stopPlate(); return; }
+    const marksChanged = ["pa", "pb", "pc", "eng", "engRatio"].some((k) => next[k] !== prev[k]);
     if (!ov || plateChanged) startPlate();
-    else if (covChanged) applyMask();
+    else if (covChanged || marksChanged) applyMask();
+    if (orbEl && orbEl.lastChild) orbEl.lastChild.querySelectorAll("div").forEach((d) => d.style.setProperty("color", cfg.sparkColor, "important"));
+    ensureOrb();
   }
 
   let saving = false;
@@ -241,11 +427,12 @@
     }
   }
 
+  // オンにするとき、玉モードなら上下モードにして、画面の一番上から玉を流す。
   function toggleOn() {
     cfg.on = !cfg.on;
-    if (cfg.on && cfg.coverage === "off") cfg.coverage = lastHalf;
-    if (cfg.on) { if (!ov) startPlate(); else applyMask(); }
-    else if (!cfg.fullscreen) stopPlate();
+    if (cfg.on && (cfg.coverage === "off" || (cfg.onMode === "orb" && !half()))) cfg.coverage = lastHalf;
+    if (cfg.on) { if (!ov) startPlate(); else applyMask(); ensureOrb(); }
+    else { stopOrb(true); if (!cfg.fullscreen) stopPlate(); }
     save({ on: cfg.on, coverage: cfg.coverage });
     return cfg.on;
   }
@@ -384,12 +571,13 @@
 
   const state = () => ({
     on: cfg.on, coverage: cfg.coverage, fullscreen: cfg.fullscreen, ratio: cfg.ratio,
-    measures, hasOverlay: !!ov, anims: anims.length, rects: span ? span.rects.length : 0, gesture: { max: g.max, done: g.done, armed: g.armed }
+    measures, hasOverlay: !!ov, orb: orbOn, orbIdle, anims: anims.length, rects: span ? span.rects.length : 0, gesture: { max: g.max, done: g.done, armed: g.armed }
   });
 
   globalThis.__lhma = {
     apply, toggleOn, swapHalf, setFullscreen, startPlate, stopPlate, applyMask, followScroll,
-    state, get overlay() { return ov; }, get animations() { return anims; },
+    state, get overlay() { return ov; }, get animations() { return anims; }, get orbEl() { return orbEl; }, get marksEl() { return marksEl; },
+    get holes() { return span ? span.holes : []; }, get marks() { return span ? span.marks : []; },
     get rects() { return span ? span.rects : []; }, get cfg() { return cfg; },
     TAP_SLOP, HOLD_MS
   };
