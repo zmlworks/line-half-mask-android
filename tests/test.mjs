@@ -193,7 +193,7 @@ const browser = await firefox.launch();
 {
   // 玉モード: 三本指の長押しでオンにすると、画面の一番上の行の上半分から玉が流れる（右から左、2 倍、R255 G64 B0 の半透明）
   const { ctx, page } = await openPage(browser);
-  await setCfg(page, { on: false, coverage: "bottom", onMode: "orb", orbSpeed: 500, wa: 6, wb: 6, speed: 8, angle: 0, alpha: 100 });
+  await setCfg(page, { on: false, coverage: "bottom", onMode: "orb", orbKind: "fill", orbSpeed: 500, wa: 6, wb: 6, speed: 8, angle: 0, alpha: 100 });
   await page.waitForTimeout(200);
   await page.evaluate(() => scrollTo(0, 120));
   await page.waitForTimeout(150);
@@ -235,12 +235,62 @@ const browser = await firefox.launch();
     return { cy: parseFloat(b.style.top) + parseFloat(b.style.width) / 2, cov: __lhma.cfg.coverage };
   });
   ok(pass2.cy > orb.rowBottom - 4 && pass2.cov !== orb.cov, "次の回は 1 行下の隙間で、上下が入れ替わっている", { pass2, first: { cy: orb.cy, cov: orb.cov } });
-  // 1 本指はページに渡る（スクロールを妨げない）。スクロールしても玉は続く
-  const one = await tap(page, 200, 500);
+  // 玉が走っているあいだは、スクロール以外の操作がページに届かない。スクロールは通る
+  const sh = await page.evaluate(() => {
+    const el = __lhma.shield, cs = getComputedStyle(el), r = el.getBoundingClientRect(), link = document.getElementById("link").getBoundingClientRect();
+    window.__linkClicks = 0; document.getElementById("link").addEventListener("click", () => { window.__linkClicks++; });
+    const hit = document.elementFromPoint(link.left + 10, link.top + link.height / 2);
+    const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true }); el.dispatchEvent(menu);
+    return { pos: cs.position, ta: cs.touchAction, us: cs.userSelect, z: cs.zIndex, box: [r.left, r.top, r.width, r.height, innerWidth, innerHeight], hitIsShield: hit === el, menuPrevented: menu.defaultPrevented, link: [link.left, link.top, link.width, link.height] };
+  });
+  ok(sh.pos === "fixed" && sh.ta === "pan-x pan-y" && sh.us === "none" && sh.z === "2147483645" && sh.box[0] === 0 && sh.box[1] === 0 && sh.box[2] === sh.box[4] && sh.box[3] === sh.box[5], "玉のあいだは、画面全体の透明な板が、スクロール（pan）だけを通す", sh);
+  ok(sh.hitIsShield && sh.menuPrevented, "リンクの上のタップは板が受ける。長押しのメニュー（contextmenu）も出さない", { hit: sh.hitIsShield, menu: sh.menuPrevented });
+  const hash0 = await page.evaluate(() => location.hash);
+  await page.touchscreen.tap(sh.link[0] + 10, sh.link[1] + sh.link[3] / 2);
+  await page.waitForTimeout(300);
+  const link = await page.evaluate(() => ({ clicks: __linkClicks, hash: location.hash, st: __lhma.state().orb }));
+  ok(link.clicks === 0 && link.hash === hash0 && link.st, "本物のタップ（touchscreen）でも、リンクは開かず、玉は続く", { link, hash0 });
+  const y0 = await page.evaluate(() => scrollY);
+  await page.mouse.move(200, 400);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(500);
+  const y1 = await page.evaluate(() => scrollY);
+  ok(y1 > y0 + 100, "板の上でも、スクロールは文書に届く", { y0, y1 });
+  await page.evaluate(() => scrollTo(0, 120));
+  await page.waitForTimeout(400);
+  // 1 本指のタップで、そこの行から玉を始め直す（点が行の上半分なら、その行の上半分から）
+  const rowAt = (frac) => page.evaluate((frac) => {
+    const L = LineHalfMaskLines, el = __lhma.orbEl, lines = L.collectLines((e) => e === el || el.contains(e) || e === __lhma.overlay || e === __lhma.shield);
+    const rows = [...new Set(lines.map((l) => l.row))].sort((a, b) => a - b), mid = rows.length >> 1;
+    const ls = lines.filter((l) => l.row === rows[mid]), top = Math.min(...ls.map((l) => l.top)), bottom = Math.max(...ls.map((l) => l.bottom));
+    return { row: rows[mid], top, bottom, x: 100, y: top + (bottom - top) * frac, scroll: scrollY };
+  }, frac);
+  const cyNow = () => page.evaluate(() => { const b = __lhma.orbEl.firstChild; return { cy: parseFloat(b.style.top) + parseFloat(b.style.width) / 2 + 0, scroll: scrollY, cov: __lhma.cfg.coverage }; });
+  const rowU = await rowAt(0.2);
+  const tapU = await tap(page, rowU.x, rowU.y);
+  await page.waitForTimeout(200);
+  const afterU = await cyNow();
+  ok(!tapU.prevented && Math.abs((afterU.cy - afterU.scroll) - (rowU.top + (rowU.bottom - rowU.top) * 0.25)) < 3, "1 本指で行の上半分をタップすると、その行の上半分から玉を始め直す", { afterU, rowU });
+  const rowL = await rowAt(0.8);
+  await tap(page, rowL.x, rowL.y);
+  await page.waitForTimeout(200);
+  const afterL = await cyNow();
+  const gapTop = rowL.bottom - (rowL.bottom - rowL.top) * 0.5;
+  ok(afterL.cy - afterL.scroll > rowL.top + (rowL.bottom - rowL.top) * 0.5 && afterL.cy - afterL.scroll < rowL.bottom + (rowL.bottom - rowL.top) * 2 && afterL.cy > afterU.cy, "行の下半分をタップすると、その行と次の行の隙間から玉を始め直す", { afterL, rowL, gapTop });
+  // 指を大きく動かした（スクロール）なら、始め直さない
+  const before = await cyNow();
+  await page.evaluate(() => {
+    __touches("touchstart", [{ id: 1, x: 200, y: 600 }], [{ id: 1, x: 200, y: 600 }]);
+    __touches("touchmove", [{ id: 1, x: 200, y: 500 }], [{ id: 1, x: 200, y: 500 }]);
+    __touches("touchend", [{ id: 1, x: 200, y: 500 }], []);
+  });
+  await page.waitForTimeout(150);
+  const moved = await cyNow();
+  ok(moved.cy === before.cy, "指を動かした（スクロール）あとの指離しでは、始め直さない", { before, moved });
+  // 三本指の長押しは板の上でも効く（このあとのオフの確認）
   await page.evaluate(() => scrollBy(0, 300));
   await page.waitForTimeout(600);
-  const after = await page.evaluate(() => ({ y: scrollY, st: __lhma.state(), hit: document.elementFromPoint(200, 300).id || document.elementFromPoint(200, 300).tagName }));
-  ok(!one.prevented && after.y > 300 && after.st.orb && after.hit !== "" && after.hit !== "DIV", "玉モードでも 1 本指とスクロールはそのまま", { one, after });
+  ok(await page.evaluate(() => __lhma.state().orb), "スクロールしても玉は続く");
   // オフにすると玉とマスクが消え、上下は始めたときに戻る
   await threeFingerHold(page, 120, 400);
   await page.waitForTimeout(200);
@@ -261,7 +311,7 @@ const browser = await firefox.launch();
 {
   // 左から右、大きさの倍率、玉モードでマスクモードへ戻す
   const { ctx, page } = await openPage(browser);
-  await setCfg(page, { on: true, coverage: "top", onMode: "orb", orbDir: "ltr", orbScale: 1, orbColor: "#00ff00", wa: 6, wb: 6, speed: 8, angle: 0 });
+  await setCfg(page, { on: true, coverage: "top", onMode: "orb", orbKind: "fill", orbDir: "ltr", orbScale: 1, orbColor: "#00ff00", wa: 6, wb: 6, speed: 8, angle: 0 });
   await page.waitForTimeout(400);
   const r = await page.evaluate(() => {
     const b = __lhma.orbEl.firstChild, kf = b.getAnimations()[0].effect.getKeyframes();
@@ -305,6 +355,129 @@ const browser = await firefox.launch();
 }
 
 {
+  // 色反転の玉（既定）: 白い円を difference で重ねる。広い隙間では 2 つの円を 1 つの形にして一度だけ反転する
+  const pitch = "<!doctype html><meta charset=utf-8><style>body{margin:0;padding:20px 40px;background:#fff;color:#000;font:20px/120px 'Noto Sans CJK JP',sans-serif}p{margin:0;width:300px}</style>" +
+    Array.from({ length: 30 }, (_, i) => `<p>${i}. 日本語の長い段落です。行の上半分。</p>`).join("");
+  const pix = (page, buf, pts) => page.evaluate(async ([b64, pts]) => {
+    const img = new Image(); img.src = "data:image/png;base64," + b64; await img.decode();
+    const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+    const x = c.getContext("2d"); x.drawImage(img, 0, 0);
+    return pts.map(([px, py]) => [...x.getImageData(Math.round(px), Math.round(py), 1, 1).data].slice(0, 3));
+  }, [buf.toString("base64"), pts]);
+  for (const dpr of [1, 1.5, 2]) {
+    const { ctx, page } = await openPage(browser, { html: pitch, w: 412, h: 800, dpr });
+    await setCfg(page, { on: false, coverage: "bottom", onMode: "orb", orbOverlap: "half", orbScale: 1.5, orbSpeed: 300 * dpr, wa: 6, wb: 6, speed: 8, angle: 0 });
+    await page.waitForTimeout(200);
+    await threeFingerHold(page, 120, 400);
+    await page.waitForTimeout(200);
+    // 1 行目の下半分をタップして、1 行目と 2 行目のあいだの広い隙間から始める
+    const row0 = await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector("p")); const q = r.getClientRects()[0]; return { top: q.top, h: q.height }; });
+    await tap(page, 100, row0.top + row0.h * 0.9);
+    await page.waitForTimeout(150);
+    const geo = await page.evaluate(() => {
+      __lhma.orbEl.getAnimations({ subtree: true }).forEach((a) => { a.pause(); a.currentTime = a.effect.getTiming().duration / 2; });
+      const kids = [...__lhma.orbEl.children], u = kids[0], cs = getComputedStyle(u), r = u.getBoundingClientRect();
+      const ys = [...cs.clipPath.matchAll(/M\s*0(?:px)?[ ,]+([-\d.]+)/g)].map((m) => r.top + parseFloat(m[1]));
+      return { n: kids.length, blend: cs.mixBlendMode, bg: cs.backgroundColor, clip: cs.clipPath.slice(0, 20), ys, cx: r.left + r.width / 2, D: r.width, ink: kids.some((k) => k.firstChild) };
+    });
+    ok(geo.n === 1 && geo.blend === "difference" && geo.bg === "rgb(255, 255, 255)" && geo.clip.startsWith("path(") && geo.ys.length === 2 && !geo.ink, `色反転: 上下の半円は 1 つの白い円の和で、差の合成（dpr ${dpr}）`, geo);
+    await page.waitForTimeout(100);
+    const mid = (geo.ys[0] + geo.ys[1]) / 2, gap = geo.ys[1] - geo.ys[0];
+    const col = await pix(page, await page.screenshot(), Array.from({ length: Math.floor((gap + geo.D - 8) * dpr) }, (_, i) => [geo.cx * dpr, (geo.ys[0] - geo.D / 2 + 4) * dpr + i]));
+    ok(gap < geo.D, `2 つの円は重なっている（dpr ${dpr}）`, { gap, D: geo.D });
+    const maxv = Math.max(...col.map((c) => Math.max(...c)));
+    ok(maxv < 60, `重なりも継ぎ目も二重反転せず、円の中は縦に全部同じ黒（dpr ${dpr}）`, { maxv });
+    const [outside] = await pix(page, await page.screenshot(), [[(geo.cx + geo.D) * dpr, mid * dpr]]);
+    ok(outside.every((v) => v > 240), `円の外は元の白（dpr ${dpr}）`, outside);
+    if (dpr === 2) await page.screenshot({ path: path.join(out, "orb-overlap.png") });
+    // 対照: 同じ 2 つの円を別々の要素で重ねると、重なりが元に戻る（上の確認がこれを見分けられる）
+    const ctl = await page.evaluate(() => {
+      const u = __lhma.orbEl.firstChild, r = u.getBoundingClientRect(), D = r.width;
+      const ys = [...getComputedStyle(u).clipPath.matchAll(/M\s*0(?:px)?[ ,]+([-\d.]+)/g)].map((m) => r.top + parseFloat(m[1]));
+      u.remove();
+      for (const y of ys) {
+        const c = document.createElement("div");
+        c.style.cssText = `position:fixed;left:${r.left}px;top:${y - D / 2}px;width:${D}px;height:${D}px;border-radius:50%;background:#fff;mix-blend-mode:difference;z-index:2147483646`;
+        __lhma.orbEl.appendChild(c);
+      }
+      return r.left + D / 2;
+    });
+    await page.waitForTimeout(100);
+    const [dbl] = await pix(page, await page.screenshot(), [[ctl * dpr, mid * dpr]]);
+    ok(dbl.every((v) => v > 240), `対照: 別々の円だと重なりは二重に反転して白に戻る（dpr ${dpr}）`, dbl);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await openPage(browser, { html: pitch, w: 412, h: 800, dpr: 2 });
+    await setCfg(page, { on: false, coverage: "bottom", onMode: "orb", orbOverlap: "split", orbScale: 1.5, orbSpeed: 3000, wa: 6, wb: 6, speed: 8, angle: 0 });
+    await page.waitForTimeout(200);
+    await threeFingerHold(page, 120, 400);
+    await page.waitForTimeout(150);
+    const row0 = await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector("p")); const q = r.getClientRects()[0]; return { top: q.top, h: q.height }; });
+    await tap(page, 100, row0.top + row0.h * 0.9);
+    const seq = [];
+    for (let i = 0; i < 40; i++) {
+      const o = await page.evaluate(() => { const k = [...__lhma.orbEl.children]; return { n: k.length, cy: k[0] ? k[0].getBoundingClientRect().top + k[0].getBoundingClientRect().height / 2 : null, blend: k[0] && getComputedStyle(k[0]).mixBlendMode, radius: k[0] && getComputedStyle(k[0]).borderRadius }; });
+      if (o.n && (!seq.length || Math.abs(seq[seq.length - 1].cy - o.cy) > 5)) seq.push(o);
+      await page.waitForTimeout(40);
+    }
+    ok(seq.length >= 2 && seq.every((o) => o.n === 1 && o.blend === "difference" && o.radius === "50%") && seq[1].cy > seq[0].cy + 20, "2 回に分ける: 同時には 1 つだけ。上の玉の次に下の玉", seq.slice(0, 3));
+    await ctx.close();
+  }
+  {
+    // 玉の中心の点、次の行までの間、色指定の玉
+    const { ctx, page } = await openPage(browser, { html: pitch, w: 412, h: 800, dpr: 2 });
+    await setCfg(page, { on: false, coverage: "bottom", onMode: "orb", orbKind: "invert", orbDot: true, orbPause: 600, orbScale: 1, orbSpeed: 3000, wa: 6, wb: 6, speed: 8, angle: 0 });
+    await page.waitForTimeout(200);
+    await threeFingerHold(page, 120, 400);
+    await page.waitForTimeout(100);
+    const d = await page.evaluate(() => { const k = [...__lhma.orbEl.children], dot = k.find((e) => e.style.width === "5px"), o = k.find((e) => e !== dot), cs = getComputedStyle(dot);
+      const a = dot.getBoundingClientRect(), b = o.getBoundingClientRect(); return { n: k.length, bg: cs.backgroundColor, shadow: cs.boxShadow, w: a.width, dcy: a.top + a.height / 2, ocy: b.top + b.height / 2, pe: cs.pointerEvents }; });
+    ok(d.n === 2 && d.w === 5 && d.bg === "rgb(255, 0, 0)" && /255, 255, 255/.test(d.shadow) && Math.abs(d.dcy - d.ocy) < 1.5 && d.pe === "none", "中心の点: 5 px の赤に白の縁で、玉の中心にあり、操作を受けない", d);
+    const seen = [];
+    for (let i = 0; i < 70; i++) {
+      const on = await page.evaluate(() => __lhma.orbEl.children.length > 0), t = Date.now();
+      if (!seen.length || seen[seen.length - 1].on !== on) seen.push({ on, t });
+      await page.waitForTimeout(40);
+    }
+    const gaps = seen.slice(1).map((e, i) => e.t - seen[i].t);
+    ok(seen.length >= 4 && gaps[0] >= 0 && gaps.some((g, i) => !seen[i].on && g >= 450 && g <= 800), "次の行までの間（orbPause 600 ms）は玉が消え、間が過ぎたら次の隙間で始まる", { seen: seen.length, gaps });
+    await ctx.close();
+    const o2 = await openPage(browser);
+    await setCfg(o2.page, { on: false, coverage: "bottom", onMode: "orb", orbKind: "invert", orbDot: true, orbSpeed: 300, wa: 6, wb: 6, speed: 8, angle: 0 });
+    await o2.page.waitForTimeout(200);
+    await threeFingerHold(o2.page, 120, 400);
+    await o2.page.waitForTimeout(800);
+    await o2.page.screenshot({ path: path.join(out, "orb-dot.png") });
+    await o2.ctx.close();
+  }
+  {
+    // 玉が走っているあいだも、3 本指の長押し（オン/オフ）と 3 本指のタップ（上下の入れ替え）は効く
+    const { ctx, page } = await openPage(browser);
+    await setCfg(page, { on: false, coverage: "bottom", onMode: "orb", wa: 6, wb: 6, speed: 8, angle: 0 });
+    await page.waitForTimeout(200);
+    await threeFingerHold(page, 120, 400);
+    await page.waitForTimeout(200);
+    const c0 = await page.evaluate(() => __lhma.cfg.coverage);
+    await threeFingerTap(page, 200, 400);
+    await page.waitForTimeout(200);
+    const sw = await page.evaluate(() => ({ cov: __lhma.cfg.coverage, orb: __lhma.state().orb, shield: !!__lhma.shield }));
+    ok(sw.cov !== c0 && sw.orb && sw.shield, "玉のあいだも 3 本指のタップで上下が入れ替わり、玉は続く", { c0, sw });
+    await threeFingerHold(page, 120, 400);
+    await page.waitForTimeout(200);
+    const off = await page.evaluate(() => ({ shield: !!__lhma.shield, orb: !!__lhma.orbEl, on: __lhma.cfg.on, cov: __lhma.cfg.coverage }));
+    ok(!off.shield && !off.orb && !off.on && off.cov === c0, "3 本指の長押しでオフにすると板も消え、ページは元のとおり操作できる（半分のマスクは元の状態）", { off });
+    ok(await page.evaluate(() => document.elementFromPoint(100, 100).tagName !== "DIV" || !document.elementFromPoint(100, 100).style.cssText.includes("pan-x")), "オフのあとは板が操作を邪魔しない");
+    await threeFingerHold(page, 120, 400);
+    await page.waitForTimeout(150);
+    await setCfg(page, { on: true, coverage: "bottom", onMode: "orb", fullscreen: true, wa: 6, wb: 6, speed: 8, angle: 0 });
+    await page.waitForTimeout(200);
+    ok(await page.evaluate(() => !__lhma.shield && !__lhma.orbEl), "全画面にすると、玉も板もなくなる");
+    await ctx.close();
+  }
+}
+
+{
   // 設定ページ（省略記号なし、日本語、全画面ボタンがある）
   const html = fs.readFileSync(path.join(srcDir, "options.html"), "utf8");
   const ctx2 = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true, locale: "ja-JP" });
@@ -334,10 +507,23 @@ const browser = await firefox.launch();
   const form = await opt.evaluate(() => ({ color: document.querySelectorAll("input[type=color]").length,
     orb: ["R", "G", "B"].map((c) => document.getElementById("orbColor" + c).value), spark: ["R", "G", "B"].map((c) => document.getElementById("sparkColor" + c).value),
     scale: document.getElementById("orbScale").value, speed: document.getElementById("orbSpeed").value, dir: document.getElementById("orbDir").value,
-    mode: document.querySelector("input[name=onMode]:checked").value }));
-  ok(form.color === 0 && form.orb.join() === "255,64,0" && form.spark.join() === "255,176,0" && form.scale === "2" && form.speed === "500" && form.dir === "rtl" && form.mode === "mask",
-    "設定ページの初期値（色は RGB の数、玉 255/64/0、2 倍、500、右から左、マスク）", form);
+    mode: document.querySelector("input[name=onMode]:checked").value,
+    kind: document.getElementById("orbKind").value, overlap: document.getElementById("orbOverlap").value, pause: document.getElementById("orbPause").value, dot: document.getElementById("orbDot").checked,
+    alpha: document.getElementById("orbAlpha").value, rowOverlap: document.getElementById("rowOverlap").hidden, rowFill: document.getElementById("rowFill").hidden }));
+  ok(form.color === 0 && form.orb.join() === "255,64,0" && form.spark.join() === "255,176,0" && form.scale === "2" && form.speed === "500" && form.dir === "rtl" && form.mode === "mask" &&
+    form.kind === "invert" && form.overlap === "half" && form.pause === "0" && form.dot === false && form.alpha === "50" && form.rowOverlap === false && form.rowFill === true,
+    "設定ページの初期値（色は RGB の数、玉 255/64/0、2 倍、500、右から左、マスク、色反転・上下の半円・間 0・点なし）", form);
   await opt.locator("input[name=onMode][value=orb]").check();
+  await opt.screenshot({ path: path.join(out, "options-orb-invert.png") });
+  await opt.selectOption("#orbOverlap", "split");
+  await opt.selectOption("#orbKind", "fill");
+  const kinds = await opt.evaluate(() => ({ overlap: document.getElementById("rowOverlap").hidden, fill: document.getElementById("rowFill").hidden }));
+  ok(kinds.overlap === true && kinds.fill === false, "色指定にすると、色の欄が出て、重なりの欄が隠れる", kinds);
+  await opt.evaluate(() => document.getElementById("orbKind").scrollIntoView());
+  await opt.screenshot({ path: path.join(out, "options-orb-fill.png") });
+  await opt.fill("#orbAlpha", "70"); await opt.locator("#orbAlpha").dispatchEvent("change");
+  await opt.fill("#orbPause", "1230"); await opt.locator("#orbPause").dispatchEvent("change");
+  await opt.locator("#orbDot").check();
   await opt.fill("#orbColorG", "128");
   await opt.locator("#orbColorG").dispatchEvent("change");
   await opt.locator("input[name=mode][value=\"1\"]").check();
@@ -347,7 +533,8 @@ const browser = await firefox.launch();
   await opt.selectOption("#orbDir", "ltr");
   await opt.waitForTimeout(150);
   const s2 = await opt.evaluate(async () => (await browser.storage.local.get("lhma")).lhma);
-  ok(s2.onMode === "orb" && s2.orbColor === "#ff8000" && s2.orbDir === "ltr" && /^#01/.test(s2.ca), "モード・玉の色（RGB）・向き・縞の色が保存される", { onMode: s2.onMode, orbColor: s2.orbColor, orbDir: s2.orbDir, ca: s2.ca });
+  ok(s2.onMode === "orb" && s2.orbColor === "#ff8000" && s2.orbDir === "ltr" && /^#01/.test(s2.ca) && s2.orbKind === "fill" && s2.orbAlpha === 70 && s2.orbPause === 1250 && s2.orbDot === true && s2.orbOverlap === "split",
+    "モード・玉の種類・色（RGB）・濃さ・間（50 ms 刻み）・点・重なり・向き・縞の色が保存される", { onMode: s2.onMode, orbColor: s2.orbColor, orbDir: s2.orbDir, ca: s2.ca, kind: s2.orbKind, alpha: s2.orbAlpha, pause: s2.orbPause, dot: s2.orbDot, overlap: s2.orbOverlap });
   await opt.screenshot({ path: path.join(out, "options.png"), fullPage: true });
   await ctx2.close();
 }

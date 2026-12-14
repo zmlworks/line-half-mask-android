@@ -20,6 +20,13 @@
     for (const k of COL) { const n = parseInt(cfg[k].slice(1), 16); RGB.forEach((c, i) => { $(k + c).value = (n >> (16 - 8 * i)) & 255; }); }
     radio("onMode", cfg.onMode);
     $("orbDir").value = cfg.orbDir;
+    $("orbKind").value = cfg.orbKind;
+    $("orbOverlap").value = cfg.orbOverlap;
+    $("orbPause").value = cfg.orbPause;
+    $("orbAlpha").value = cfg.orbAlpha;
+    $("orbDot").checked = cfg.orbDot;
+    $("rowOverlap").hidden = cfg.orbKind !== "invert";     // 重なりの扱いは色反転だけ
+    $("rowFill").hidden = cfg.orbKind !== "fill";          // 玉の色・不透明度・きらめきの色は色指定だけ
     $("orbSpeed").value = cfg.orbSpeed;
     $("orbScale").value = cfg.orbScale;
     for (const k of ["pa", "pb", "pc", "eng"]) $(k).checked = cfg[k];
@@ -67,6 +74,11 @@
       cb: hexOf("cb"),
       onMode: radioVal("onMode") || "mask",
       orbDir: $("orbDir").value,
+      orbKind: $("orbKind").value,
+      orbOverlap: $("orbOverlap").value,
+      orbPause: $("orbPause").value,
+      orbAlpha: $("orbAlpha").value,
+      orbDot: $("orbDot").checked,
       orbSpeed: $("orbSpeed").value,
       orbScale: $("orbScale").value,
       orbColor: hexOf("orbColor"),
