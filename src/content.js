@@ -23,6 +23,7 @@
   let planTimer = 0, resizeTimer = 0, measureTimer = 0, measuredAt = 0, measures = 0;
   let maskUrl = "", span = null, lastHalf = "bottom";
   let mo = null, marksEl = null;
+  let orbWait = false;             // 次の行までの間（orbPause）のあいだ true
   let orbOn = false, orbIdle = false, orbEl = null, inkEl = null, shield = null, orbTimer = 0, orbRow = 0, orbPhase = "bottom";
 
   const inside = (box, el) => !!box && (el === box || box.contains(el));
@@ -77,7 +78,8 @@
     document.documentElement.appendChild(ov);
     const w = innerWidth, h = innerHeight, b = E.stageBox(cfg, w, h);
     stage.style.cssText = "position:absolute;left:" + b.left + "px;top:" + b.top + "px;width:" + b.width + "px;height:" + b.height + "px;" +
-      "transform-origin:" + b.ox + "px " + b.oy + "px;will-change:transform;background:" + E.css(cfg);
+      "transform-origin:" + b.ox + "px " + b.oy + "px;will-change:transform;";
+    paint();
     sim = E.createSim(cfg, w, h, (Math.random() * 4294967296) >>> 0);
     planNext();
     mo = new MutationObserver((rs) => { if (rs.some((r) => !own(r.target))) scheduleMeasure(80); });
@@ -85,6 +87,11 @@
     if (cfg.fullscreen) bindFullscreen();
     else applyMask();
     if (keepT && anims[0]) { /* 作り直し直後は先頭から。意図的にリセット */ }
+  }
+
+  // 板の色。単色モードは上下モードのときだけ（行全体と全画面は縞のまま）。パソコン版と同じ。
+  function paint() {
+    if (stage) stage.style.background = cfg.solid && half() && !cfg.fullscreen ? cfg.sc : E.css(cfg);
   }
 
   // ---- 行の窓（CSS マスク）。測った座標は測定時のビューポート。スクロール中は mask-position だけずらす ----
@@ -118,12 +125,13 @@
     const W = innerWidth, H = innerHeight, sx = scrollX, sy = scrollY;
     const padX = W, padY = H;
     const view = { left: -padX, top: -padY, right: W + padX, bottom: H + padY };
-    const punct = cfg.pa || cfg.pb || cfg.pc, eng = cfg.eng && half();
+    const coverage = orbWait ? "full" : cfg.coverage;            // 次の行までの間は、上下とも覆う
+    const punct = cfg.pa || cfg.pb || cfg.pc, eng = cfg.eng && half() && !orbWait;
     const lines = L.collectLines(own, punct || eng ? { view, punct, eng } : null);
-    const rects = L.bands(lines, view, cfg.coverage, cfg.ratio), holes = [];
+    const rects = L.bands(lines, view, coverage, cfg.ratio), holes = [];
     if (cfg.pc) for (const m of lines.marks) holes.push(...cut(m, rects));
     if (eng) {
-      const eb = L.englishBands(lines, lines.words, cfg.coverage, cfg.ratio, cfg.engRatio);
+      const eb = L.englishBands(lines, lines.words, coverage, cfg.ratio, cfg.engRatio);
       rects.push(...eb.add);
       for (const c of eb.cut) holes.push(...cut({ left: c.left, top: c.top, width: c.width, height: c.height }, rects));
     }
@@ -298,6 +306,7 @@
 
   function stopOrb(restore) {
     clearTimeout(orbTimer);
+    if (orbWait) { orbWait = false; if (ov && !cfg.fullscreen && active()) applyMask(); }
     if (orbEl) { orbEl.remove(); orbEl = null; }
     if (shield) { shield.remove(); shield = null; }
     if (!orbOn) return;
@@ -430,8 +439,13 @@
       orbEl.replaceChildren(frag);
       orbTimer = setTimeout(() => {
         if (i + 1 < groups.length) return sweep(i + 1);        // 同じ隙間の次の玉（2 回に分けるとき）
-        if (cfg.orbPause > 0) orbEl.replaceChildren();         // 次の行へ飛ぶまでの間（orbPause）は、玉を消しておく
+        if (cfg.orbPause > 0) {                                // 次の行へ飛ぶまでの間（orbPause）は、玉を消して、上下とも覆う
+          orbEl.replaceChildren();
+          orbWait = true;
+          applyMask();
+        }
         orbTimer = setTimeout(() => {
+          if (orbWait) { orbWait = false; applyMask(); }        // 間が終わったら、交互の半分に戻す
           orbRow = r + 1;
           flip();                                              // 交替: 次の隙間は 1 行下
           nextPass(false);
@@ -449,6 +463,7 @@
       next.dir !== cfg.dir || next.aa !== cfg.aa || next.alpha !== cfg.alpha || next.rot !== cfg.rot ||
       next.rotSpeed !== cfg.rotSpeed || next.rotCw !== cfg.rotCw ||
       next.rndFlow !== cfg.rndFlow || next.rndRot !== cfg.rndRot || next.rndWander !== cfg.rndWander;
+    const solidChanged = next.solid !== cfg.solid || next.sc !== cfg.sc;
     const covChanged = next.coverage !== cfg.coverage || next.ratio !== cfg.ratio || next.on !== cfg.on;
     const fsChanged = next.fullscreen !== cfg.fullscreen;
     if (next.coverage === "top" || next.coverage === "bottom") lastHalf = next.coverage;
@@ -457,13 +472,17 @@
     if (cfg.fullscreen) {
       stopOrb(false);
       if (!ov || plateChanged || fsChanged) startPlate();
+      else if (solidChanged) paint();
       return;
     }
     if (fsChanged && ov) unbindFullscreen();
     if (!active()) { stopOrb(false); stopPlate(); return; }
     const marksChanged = ["pa", "pb", "pc", "eng", "engRatio"].some((k) => next[k] !== prev[k]);
     if (!ov || plateChanged) startPlate();
-    else if (covChanged || marksChanged) applyMask();
+    else {
+      if (solidChanged || covChanged) paint();                 // 上下と行全体で、単色か縞かが変わる
+      if (covChanged || marksChanged) applyMask();
+    }
     if (inkEl && inkEl.isConnected) inkEl.querySelectorAll("div").forEach((d) => d.style.setProperty("color", cfg.sparkColor, "important"));
     ensureOrb();
   }

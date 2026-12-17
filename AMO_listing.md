@@ -1,4 +1,4 @@
-# AMO 公開用テキスト — 行の半分マスク Android 1.2.1
+# AMO 公開用テキスト — 行の半分マスク Android 1.2.2
 
 開発者の連絡先: zml@agentmail.to
 ソース: https://github.com/zmlworks/line-half-mask-android
@@ -38,6 +38,10 @@ Masks one half of every visual text line on horizontal writing, so you can train
 - Firefox for Android: **Appearance**（外観）
 - Firefox for Desktop（確認用にも読めます）: Appearance
 - Tags: readability, accessibility, stripes, reading, android
+
+## Release notes / リリースノート（1.2.2）
+- EN: New solid-colour mode, on by default: in the upper/lower half modes the covered parts are a solid colour (initial colour dark cyan, R0 G96 B128) instead of stripes. Turn it off to get the stripes back; whole-line and full-screen stay stripes. During the pause before the next row (orb mode), both halves are now covered until the pause ends. Settings page reordered so the most-used settings are at the top, starting with the mode chosen when turning on (mask / orb).
+- JA: 単色モードを足し、初期値でオンにしました。上下から交互のとき、隠す部分を縞ではなく単色（初期の色は濃い水色、R0 G96 B128）で塗ります。オフにすると縞に戻ります。行全体と全画面は縞のままです。玉モードの「次の行までの間」は、間が終わるまで上下とも隠れるようにしました。設定ページは、よく使いそうなものを上にし、一番上をオンにしたときのモード（マスク / 玉）にしました。
 
 ## Release notes / リリースノート（1.2.1）
 - EN: While the orb is running, everything except scrolling is blocked on the page (link taps, text selection, long-press menus, input focus); a one-finger tap restarts the orb from that row. Orb kind: invert (default, white circle with difference blending) or fill (R/G/B and opacity, sparkling glyphs). Overlap handling for invert (upper/lower half-circles merged into one shape, or two passes), a pause before the next row (0–5000 ms), and an optional centre dot.

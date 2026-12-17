@@ -497,6 +497,20 @@ const browser = await firefox.launch();
     ellipsis: document.body.innerText.includes("…") || document.body.innerText.includes("...")
   }));
   ok(ui.title.includes("行の半分マスク") && ui.fs.includes("全画面") && !ui.ellipsis, "設定ページは日本語で、全画面があり、省略記号がない", { title: ui.title, fs: ui.fs, ellipsis: ui.ellipsis });
+  const ord = await opt.evaluate(() => {
+    const els = [...document.querySelectorAll("input, select, button")];
+    const top = (sel) => document.querySelector(sel).getBoundingClientRect().top;
+    return {
+      first: els[0] && els[0].name,
+      solid: document.getElementById("solid").checked, sc: ["R", "G", "B"].map((c) => document.getElementById("sc" + c).value),
+      pauseCount: document.querySelectorAll("#orbPause").length,
+      tops: { onMode: top("input[name=onMode]"), solid: top("#solid"), sc: top("#scR"), pause: top("#orbPause"), coverage: top("input[name=coverage]"), toggle: top("#toggle"), angle: top("#angle"), rot: top("#rot"), rnd: top("#rndFlow") }
+    };
+  });
+  const t = ord.tops;
+  ok(ord.first === "onMode" && t.onMode < t.solid && t.solid < t.sc && t.sc < t.pause && t.pause < t.coverage && t.coverage < t.toggle && t.toggle < t.angle && t.angle < t.rot && t.rot < t.rnd,
+    "設定の並び: 一番上はオンにしたときのモード、次に単色モードと色、間、隠す範囲とオンオフ。角度・回転・ランダムは下", ord.tops);
+  ok(ord.solid === true && ord.sc.join() === "0,96,128" && ord.pauseCount === 1, "設定ページの初期値: 単色モードはオン、色は 0/96/128。間の欄は 1 つだけ", { solid: ord.solid, sc: ord.sc, pauseCount: ord.pauseCount });
   await opt.screenshot({ path: path.join(out, "options.png"), fullPage: true });
   await opt.evaluate(() => document.getElementById("orbDir").closest(".row").previousElementSibling.previousElementSibling.scrollIntoView());
   await opt.screenshot({ path: path.join(out, "options-orb.png") });
@@ -522,6 +536,11 @@ const browser = await firefox.launch();
   await opt.evaluate(() => document.getElementById("orbKind").scrollIntoView());
   await opt.screenshot({ path: path.join(out, "options-orb-fill.png") });
   await opt.fill("#orbAlpha", "70"); await opt.locator("#orbAlpha").dispatchEvent("change");
+  await opt.locator("#solid").uncheck();
+  await opt.fill("#scR", "10"); await opt.locator("#scR").dispatchEvent("change");
+  await opt.waitForTimeout(100);
+  const s1 = await opt.evaluate(async () => (await browser.storage.local.get("lhma")).lhma);
+  ok(s1.solid === false && s1.sc === "#0a6080", "単色モードと単色の色（RGB）が保存される", { solid: s1.solid, sc: s1.sc });
   await opt.fill("#orbPause", "1230"); await opt.locator("#orbPause").dispatchEvent("change");
   await opt.locator("#orbDot").check();
   await opt.fill("#orbColorG", "128");
@@ -537,6 +556,77 @@ const browser = await firefox.launch();
     "モード・玉の種類・色（RGB）・濃さ・間（50 ms 刻み）・点・重なり・向き・縞の色が保存される", { onMode: s2.onMode, orbColor: s2.orbColor, orbDir: s2.orbDir, ca: s2.ca, kind: s2.orbKind, alpha: s2.orbAlpha, pause: s2.orbPause, dot: s2.orbDot, overlap: s2.orbOverlap });
   await opt.screenshot({ path: path.join(out, "options.png"), fullPage: true });
   await ctx2.close();
+}
+
+{
+  // 1.2.2: 単色モード（初期値オン、濃い水色）、次の行までの間は上下とも覆う
+  const S = (await import("module")).createRequire(import.meta.url);
+  for (const f of ["engine.js", "settings.js"]) S(path.join(srcDir, f));
+  const d = globalThis.LhmaSettings.defaults();
+  ok(d.solid === true && d.sc === "#006080", "単色モードは初期値オン、色は濃い水色 #006080（R0 G96 B128）", { solid: d.solid, sc: d.sc });
+  ok(globalThis.LhmaSettings.normalize({ solid: false }).solid === false && globalThis.LhmaSettings.normalize({ sc: "#123456" }).sc === "#123456", "単色モードをオフにでき、色を変えられる");
+  const bg = (page) => page.evaluate(() => { const st = __lhma.overlay && __lhma.overlay.firstChild; return st ? getComputedStyle(st).backgroundImage + " | " + getComputedStyle(st).backgroundColor : null; });
+  const { ctx, page } = await openPage(browser);
+  await setCfg(page, { on: true, coverage: "bottom", speed: 0, rot: false });
+  await page.waitForTimeout(300);
+  const b1 = await bg(page);
+  ok(b1 === "none | rgb(0, 96, 128)", "初期値では、上下モードの板は濃い水色の単色", b1);
+  await page.screenshot({ path: path.join(out, "solid.png") });
+  await setCfg(page, { on: true, coverage: "bottom", speed: 0, rot: false, solid: false });
+  await page.waitForTimeout(200);
+  const b2 = await bg(page);
+  ok(/gradient/.test(b2), "単色モードをオフにすると、今までの縞に戻る", b2);
+  await setCfg(page, { on: true, coverage: "bottom", speed: 0, rot: false, sc: "#800020" });
+  await page.waitForTimeout(200);
+  const b3 = await bg(page);
+  ok(b3 === "none | rgb(128, 0, 32)", "単色の色を変えると、板の色が変わる", b3);
+  await setCfg(page, { on: true, coverage: "full", speed: 0, rot: false });
+  await page.waitForTimeout(200);
+  const b4 = await bg(page);
+  ok(/gradient/.test(b4), "行全体のときは、単色モードでも縞のまま（パソコン版と同じ）", b4);
+  await setCfg(page, { on: true, coverage: "bottom", speed: 0, rot: false, fullscreen: true });
+  await page.waitForTimeout(200);
+  const b5 = await bg(page);
+  ok(/gradient/.test(b5), "全画面のときは、単色モードでも縞のまま（パソコン版と同じ）", b5);
+  await ctx.close();
+}
+
+{
+  // 次の行までの間（orbPause）のあいだは、上下とも覆う
+  const pitch = "<!doctype html><meta charset=utf-8><style>body{margin:0;padding:20px 40px;background:#fff;color:#000;font:20px/60px 'Noto Sans CJK JP',sans-serif}p{margin:0;width:300px}</style>" +
+    Array.from({ length: 30 }, (_, i) => `<p>${i}. 日本語の行です。</p>`).join("");
+  const wide = "<!doctype html><meta charset=utf-8><style>body{margin:0;padding:20px 40px;background:#fff;color:#000;font:20px/120px 'Noto Sans CJK JP',sans-serif}p{margin:0;width:300px}</style>" +
+    Array.from({ length: 30 }, (_, i) => `<p>${i}. 日本語の長い段落です。</p>`).join("");
+  const sample = (page) => page.evaluate(() => {
+    const parts = [...new Set(__lhma.rects.map((r) => r.part))].sort().join(",");
+    return { orb: __lhma.orbEl ? __lhma.orbEl.children.length > 0 : false, parts, idle: __lhma.state().orbIdle };
+  });
+  const run = async (cfg, html, ms) => {
+    const { ctx, page } = await openPage(browser, { html, w: 412, h: 800, dpr: 2 });
+    await setCfg(page, Object.assign({ on: false, coverage: "bottom", onMode: "orb", orbScale: 1, orbSpeed: 3000, speed: 0, rot: false }, cfg));
+    await page.waitForTimeout(200);
+    await threeFingerHold(page, 120, 400);
+    await page.waitForTimeout(100);
+    if (cfg.tap) {
+      const row0 = await page.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector("p")); const q = r.getClientRects()[0]; return { top: q.top, h: q.height }; });
+      await tap(page, 100, row0.top + row0.h * 0.9);
+    }
+    const seq = [];
+    for (let t = 0; t < ms; t += 30) { seq.push(await sample(page)); await page.waitForTimeout(30); }
+    await ctx.close();
+    return seq;
+  };
+  const seq = await run({ orbPause: 800 }, pitch, 5000);
+  const waits = seq.filter((s) => !s.orb && !s.idle), moving = seq.filter((s) => s.orb);
+  ok(waits.length > 5 && waits.every((s) => s.parts === "full"), "間（orbPause 800 ms）のあいだは、玉が消えて、上下とも覆う", { waits: waits.length, parts: [...new Set(waits.map((s) => s.parts))] });
+  ok(moving.length > 5 && moving.every((s) => s.parts === "bottom,top"), "玉が流れているあいだは、今までどおり交互の半分", { moving: moving.length, parts: [...new Set(moving.map((s) => s.parts))] });
+  const back = seq.some((s, i) => i > 0 && !seq[i - 1].orb && s.orb && s.parts === "bottom,top");
+  ok(back, "間が終わると、交互の半分に戻って次の隙間で玉が始まる");
+  const seq0 = await run({ orbPause: 0 }, pitch, 3000);
+  ok(seq0.length > 10 && seq0.filter((s) => !s.idle).every((s) => s.parts === "bottom,top"), "間が 0 なら、今までどおり交互の半分のまま", [...new Set(seq0.map((s) => s.parts))]);
+  const seqS = await run({ orbPause: 800, orbOverlap: "split", orbScale: 1.5, tap: true }, wide, 6000);
+  const gapsS = seqS.filter((s) => !s.orb && !s.idle);
+  ok(gapsS.length > 3 && gapsS.every((s) => s.parts === "full") && seqS.filter((s) => s.orb).every((s) => s.parts === "bottom,top"), "2 回に分けるときも、上下とも覆うのは次の行までの間だけ", { gaps: gapsS.length, parts: [...new Set(gapsS.map((s) => s.parts))] });
 }
 
 await browser.close();

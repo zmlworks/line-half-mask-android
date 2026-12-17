@@ -99,7 +99,17 @@
 <body>
   <h1>行の半分マスク Android</h1>
   <p id="status"></p>
-  <p class="note">三本指でタップすると、隠す上下が入れ替わります。三本指のまま長押しすると、マスクのオンとオフが切り替わります（オンにしたときに入るモードは下で選べます）。1 本指のタップやスクロール、ピンチはそのまま使えます。</p>
+  <p class="note">三本指でタップすると、隠す上下が入れ替わります。三本指のまま長押しすると、マスクのオンとオフが切り替わります（オンにしたときに入るモードは一番上で選べます）。1 本指のタップやスクロール、ピンチはそのまま使えます。</p>
+
+  <div class="radios" role="radiogroup" aria-label="オンにしたときのモード">
+    <span>オンにしたときのモード（三本指の長押し）</span>
+    <label><input type="radio" name="onMode" value="mask">マスク（上下の入れ替えは三本指タップ）</label>
+    <label><input type="radio" name="onMode" value="orb">玉（隙間を玉が流れ、上下が交互に入れ替わる）</label>
+  </div>
+  <label class="check"><input type="checkbox" id="solid">単色モード（上下のみ）</label>
+  <div class="field"><span>単色の色（RGB、0〜255）</span><div class="rgb"><label><span>R</span><input type="number" id="scR" min="0" max="255" aria-label="単色の色 R"></label><label><span>G</span><input type="number" id="scG" min="0" max="255" aria-label="単色の色 G"></label><label><span>B</span><input type="number" id="scB" min="0" max="255" aria-label="単色の色 B"></label></div></div>
+  <label class="block"><span>次の行までの間（ミリ秒、0〜5000）</span><input type="number" id="orbPause" min="0" max="5000" step="50"></label>
+  <p class="note">玉モードで、次の行へ進む前に待つ時間です。待っているあいだは、上下とも隠れます。0 なら待ちません。</p>
 
   <h2>隠す範囲</h2>
   <div class="radios" role="radiogroup" aria-label="隠す範囲">
@@ -114,11 +124,6 @@
     <input id="ratio" type="number" min="50" max="90" step="1" value="50">
   </label>
   <p class="note">50 から 90 までの整数です。50 なら各行の半分です。</p>
-  <div class="radios" role="radiogroup" aria-label="オンにしたときのモード">
-    <span>オンにしたときのモード（三本指の長押し）</span>
-    <label><input type="radio" name="onMode" value="mask">マスク（上下の入れ替えは三本指タップ）</label>
-    <label><input type="radio" name="onMode" value="orb">玉（隙間を玉が流れ、上下が交互に入れ替わる）</label>
-  </div>
   <button type="button" id="toggle">マスクをオンにする</button>
 
   <h2>玉</h2>
@@ -140,7 +145,6 @@
   </div>
   <div class="row">
     <label class="field"><span>玉の大きさ（倍、0.5〜3）</span><input type="number" id="orbScale" min="0.5" max="3" step="0.1"></label>
-    <label class="field"><span>次の行までの間（ミリ秒、0〜5000）</span><input type="number" id="orbPause" min="0" max="5000" step="50"></label>
   </div>
   <label class="block" id="rowOverlap"><span>玉が重なるとき（色反転のみ）</span>
     <select id="orbOverlap">

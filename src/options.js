@@ -6,7 +6,7 @@
     const el = document.querySelector('input[name="' + name + '"][value="' + v + '"]');
     if (el) el.checked = true;
   };
-  const COL = ["ca", "cb", "orbColor", "sparkColor"], RGB = ["R", "G", "B"];
+  const COL = ["ca", "cb", "sc", "orbColor", "sparkColor"], RGB = ["R", "G", "B"];
   const hexOf = (k) => "#" + RGB.map((c) => Math.max(0, Math.min(255, Math.round(Number($(k + c).value) || 0))).toString(16).padStart(2, "0")).join("");
   const radioVal = (name) => {
     const el = document.querySelector('input[name="' + name + '"]:checked');
@@ -44,6 +44,7 @@
     $("rndFlow").checked = cfg.rndFlow;
     $("rndRot").checked = cfg.rndRot;
     $("rndWander").checked = cfg.rndWander;
+    $("solid").checked = cfg.solid;
     $("colors").hidden = cfg.mode !== 1;
     $("toggle").textContent = cfg.on && cfg.coverage !== "off" ? "マスクをオフにする" : "マスクをオンにする";
     const st = $("status");
@@ -99,6 +100,8 @@
       rndFlow: $("rndFlow").checked,
       rndRot: $("rndRot").checked,
       rndWander: $("rndWander").checked,
+      solid: $("solid").checked,
+      sc: hexOf("sc"),
       on: (radioVal("coverage") || "bottom") !== "off"
     });
   }

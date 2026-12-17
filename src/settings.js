@@ -29,7 +29,9 @@
     pb: false,
     pc: false,
     eng: false,
-    engRatio: 70
+    engRatio: 70,
+    solid: true,
+    sc: "#006080"
   };
   const color = (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : d);
   const num = (v, d, lo, hi, step = 1) => { const n = Number(v); return Number.isFinite(n) && v !== "" && v != null ? Math.max(lo, Math.min(hi, Math.round(n / step) * step)) : d; };
@@ -57,7 +59,9 @@
       sparkColor: color(c.sparkColor, Dextra.sparkColor),
       pa: bool(c.pa, Dextra.pa), pb: bool(c.pb, Dextra.pb), pc: bool(c.pc, Dextra.pc),
       eng: bool(c.eng, Dextra.eng),
-      engRatio: num(c.engRatio, Dextra.engRatio, 50, 85)
+      engRatio: num(c.engRatio, Dextra.engRatio, 50, 85),
+      solid: bool(c.solid, Dextra.solid),
+      sc: color(c.sc, Dextra.sc)
     });
   }
 
