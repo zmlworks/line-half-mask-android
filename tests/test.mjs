@@ -222,7 +222,7 @@ const browser = await firefox.launch();
   ok(orb.st.orb && orb.n >= 1, "三本指の長押しで玉モードに入る", { st: orb.st, n: orb.n });
   ok(orb.cy > orb.rowTop - 1 && orb.cy < (orb.rowTop + orb.rowBottom) / 2 + 1 && orb.win.length > 0, "玉は画面の一番上の行の上半分（読める側）から始まる", { cy: orb.cy, rowTop: orb.rowTop, rowBottom: orb.rowBottom, win: orb.win, cov: orb.cov });
   ok(orb.from > orb.to, "既定の向きは右から左", { from: orb.from, to: orb.to });
-  ok(Math.abs(orb.D - (orb.lh * 1.35 + 4) * 2) < 0.5, "玉の大きさは既定で 2 倍", { D: orb.D, lh: orb.lh });
+  ok(Math.abs(orb.D - (orb.lh * 1.35 + 4) * 1.7) < 0.5, "玉の大きさは既定で 1.7 倍", { D: orb.D, lh: orb.lh });
   ok(orb.bg === "rgba(255, 64, 0, 0.5)", "玉の色は R255 G64 B0 の半透明", orb.bg);
   ok(orb.z === "2147483646" && orb.pe === "none", "玉はマスクの 1 つ下で、操作を受けない", { z: orb.z, pe: orb.pe });
   ok(orb.glyphs > 0 && orb.gcolor === "rgb(255, 176, 0)", "玉の下の字がきらめきの色で光る", { glyphs: orb.glyphs, color: orb.gcolor });
@@ -524,9 +524,9 @@ const browser = await firefox.launch();
     mode: document.querySelector("input[name=onMode]:checked").value,
     kind: document.getElementById("orbKind").value, overlap: document.getElementById("orbOverlap").value, pause: document.getElementById("orbPause").value, dot: document.getElementById("orbDot").checked,
     alpha: document.getElementById("orbAlpha").value, rowOverlap: document.getElementById("rowOverlap").hidden, rowFill: document.getElementById("rowFill").hidden }));
-  ok(form.color === 0 && form.orb.join() === "255,64,0" && form.spark.join() === "255,176,0" && form.scale === "2" && form.speed === "500" && form.dir === "rtl" && form.mode === "mask" &&
+  ok(form.color === 0 && form.orb.join() === "255,64,0" && form.spark.join() === "255,176,0" && form.scale === "1.7" && form.speed === "500" && form.dir === "rtl" && form.mode === "mask" &&
     form.kind === "invert" && form.overlap === "half" && form.pause === "0" && form.dot === false && form.alpha === "50" && form.rowOverlap === false && form.rowFill === true,
-    "設定ページの初期値（色は RGB の数、玉 255/64/0、2 倍、500、右から左、マスク、色反転・上下の半円・間 0・点なし）", form);
+    "設定ページの初期値（色は RGB の数、玉 255/64/0、1.7 倍、500、右から左、マスク、色反転・上下の半円・間 0・点なし）", form);
   await opt.locator("input[name=onMode][value=orb]").check();
   await opt.screenshot({ path: path.join(out, "options-orb-invert.png") });
   await opt.selectOption("#orbOverlap", "split");

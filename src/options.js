@@ -25,6 +25,9 @@
     $("orbPause").value = cfg.orbPause;
     $("orbAlpha").value = cfg.orbAlpha;
     $("orbDot").checked = cfg.orbDot;
+    $("orbHalf").checked = cfg.orbHalf;
+    $("orbAll").checked = cfg.orbAll;
+    $("orbMag").value = cfg.orbMag;
     $("rowOverlap").hidden = cfg.orbKind !== "invert";     // 重なりの扱いは色反転だけ
     $("rowFill").hidden = cfg.orbKind !== "fill";          // 玉の色・不透明度・きらめきの色は色指定だけ
     $("orbSpeed").value = cfg.orbSpeed;
@@ -80,6 +83,9 @@
       orbPause: $("orbPause").value,
       orbAlpha: $("orbAlpha").value,
       orbDot: $("orbDot").checked,
+      orbHalf: $("orbHalf").checked,
+      orbAll: $("orbAll").checked,
+      orbMag: $("orbMag").value,
       orbSpeed: $("orbSpeed").value,
       orbScale: $("orbScale").value,
       orbColor: hexOf("orbColor"),
