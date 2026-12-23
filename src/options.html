@@ -146,6 +146,13 @@
   <div class="row">
     <label class="field"><span>玉の大きさ（倍、0.5〜3）</span><input type="number" id="orbScale" min="0.5" max="3" step="0.1"></label>
   </div>
+  <label class="block"><span>玉の進み方</span>
+    <select id="orbOrder">
+      <option value="down">下へ進む</option>
+      <option value="up">上へ進む</option>
+      <option value="sentence">上から文単位で逆</option>
+    </select>
+  </label>
   <label class="check"><input type="checkbox" id="orbHalf">半行ずつモード</label>
   <p class="note">オンにすると、隙間ごとに、1 回目は上の行の下半分を、2 回目は下の行の上半分を、その行の字の横幅だけ動きます。1 回目と 2 回目のあいだの間は、上下とも覆いません。</p>
   <label class="check"><input type="checkbox" id="orbAll">全行を隠して、玉のところだけ見せる</label>

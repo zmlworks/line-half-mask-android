@@ -26,6 +26,7 @@
     $("orbAlpha").value = cfg.orbAlpha;
     $("orbDot").checked = cfg.orbDot;
     $("orbHalf").checked = cfg.orbHalf;
+    $("orbOrder").value = cfg.orbOrder;
     $("orbAll").checked = cfg.orbAll;
     $("orbMag").value = cfg.orbMag;
     $("rowOverlap").hidden = cfg.orbKind !== "invert";     // 重なりの扱いは色反転だけ
@@ -84,6 +85,7 @@
       orbAlpha: $("orbAlpha").value,
       orbDot: $("orbDot").checked,
       orbHalf: $("orbHalf").checked,
+      orbOrder: $("orbOrder").value,
       orbAll: $("orbAll").checked,
       orbMag: $("orbMag").value,
       orbSpeed: $("orbSpeed").value,

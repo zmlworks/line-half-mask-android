@@ -24,7 +24,7 @@
   let maskUrl = "", span = null, lastHalf = "bottom";
   let mo = null, marksEl = null, restEl = null, restOn = false, stripeCopies = [];
   let orbWait = false;             // 次の行までの間（orbPause）のあいだ true
-  let orbOn = false, orbIdle = false, orbEl = null, inkEl = null, shield = null, orbTimer = 0, orbRow = 0, orbPhase = "bottom";
+  let orbOn = false, orbIdle = false, orbEl = null, inkEl = null, shield = null, orbTimer = 0, orbRow = 0, orbPhase = "bottom", orbNext = null, orbHere = null;   // orbNext: 上へ進む・文単位のときの次の位置、orbHere: いま流した位置
 
   const inside = (box, el) => !!box && (el === box || box.contains(el));
   const own = (el) => !!el && (inside(ov, el) || inside(orbEl, el) || inside(marksEl, el) || inside(restEl, el) || el === shield);
@@ -132,7 +132,9 @@
     const coverage = orbWait || (cfg.orbAll && orbOn && !rest) ? "full" : cfg.coverage;   // 次の行までの間と、全行を隠すモードで玉が動いていないあいだは、上下とも覆う
     const punct = cfg.pa || cfg.pb || cfg.pc, eng = cfg.eng && half() && coverage !== "full";
     const opt = {};
+    const sent = orbOn && cfg.orbOrder === "sentence";
     if (punct || eng) Object.assign(opt, { view, punct, eng });
+    if (sent) Object.assign(opt, { view, sent });
     if (orbOn) opt.band = view;                                   // 長い空白を飛ぶために、字の位置も測る
     const lines = L.collectLines(own, Object.keys(opt).length ? opt : null);
     const rects = L.bands(lines, view, coverage, cfg.ratio), holes = [];
@@ -163,6 +165,7 @@
     const doc = (l) => ({ row: l.row, left: l.left + sx, top: l.top + sy, right: l.right + sx, bottom: l.bottom + sy });
     span = { rects, holes, sx, sy, padX, padY, W, H, top: sy - padY, bottom: sy + H + padY, left: sx - padX, right: sx + W + padX,
       lines: orbOn ? lines.map(doc) : null, marks: lines.marks,
+      sents: sent ? lines.sents.map((ss) => ss.map((s) => ({ r: s.r, left: s.left + sx, right: s.right + sx, top: s.top + sy, bottom: s.bottom + sy }))) : null,   // 文ごとの行の横幅（文書の座標）
       chars: orbOn ? lines.chars.map((c) => ({ left: c.left + sx, right: c.left + c.width + sx, top: c.top + sy, bottom: c.top + c.height + sy, em: parseFloat(getComputedStyle(c.el).fontSize) || c.height })) : null,
       full: rest ? L.bands(lines, view, "full", cfg.ratio).map((b) => ({ x: snap(b.left + sx), y: snap(b.top + sy), w: snap(b.width), h: snap(b.height) })) : [] };
     if (restWanted()) showRest(); else hideRest();
@@ -401,7 +404,7 @@
     if (cfg.onMode !== "orb" || !active() || cfg.fullscreen || !half()) { stopOrb(false); return; }
     if (orbOn) return;
     if (!ov) startPlate();
-    orbOn = true; orbIdle = false; orbPhase = cfg.coverage; orbRow = -Infinity;
+    orbOn = true; orbIdle = false; orbPhase = cfg.coverage; orbRow = -Infinity; orbNext = orbHere = null;
     orbEl = document.createElement("div");
     orbEl.style.cssText = "all:initial;position:absolute;left:0;top:0;width:1px;height:1px;pointer-events:none;display:block" + (cfg.orbMag > 1 ? ";z-index:" + Z : "");   // 虫眼鏡の窓は、まとめてマスクの窓より上に（z-index は上限で同じ値になるので、並び順で上にする）
     document.documentElement.appendChild(orbEl);
@@ -431,6 +434,8 @@
   // 次の隙間を探して 1 回流す。first: 画面の一番上の行の上半分から。以降は 1 行ずつ下の隙間へ（必要なら入れ替えてから）。
   // at（タップした点）があれば、最初は画面の中でその点にいちばん近い行から。点が行の上半分より上ならその行の上半分、下ならその行と次の行の隙間。
   function nextPass(first, at) {
+    if (cfg.orbOrder === "up") return nextUp(first, at);
+    if (cfg.orbOrder === "sentence") return nextSent(first, at);
     if (!orbOn || !span || !span.lines) return;
     const sx = scrollX, sy = scrollY, W = innerWidth, H = innerHeight, frac = cfg.ratio / 100, rows = new Map();
     for (const l of span.lines) { if (!rows.has(l.row)) rows.set(l.row, []); rows.get(l.row).push(l); }
@@ -463,6 +468,126 @@
       return runPass(r, lh, { yA, yB, cy, left: Math.max(Math.min(a.left, b.left), sx), right: Math.min(Math.max(a.right, b.right), sx + W), top: a, bottom: b });
     }
     orbIdle = true;                                                              // 画面の下まで来た。スクロールで次の行が見えたら続ける
+    if (orbEl) orbEl.replaceChildren();
+    if (cfg.orbAll && restEl) { clearHole(); applyMask(); }                       // 全行を隠すモードで止まっているあいだは、上下とも覆う
+  }
+
+  // ---- 玉の進み方（orbOrder）: 「上へ進む」（up）と「上から文単位で逆」（sentence）----
+  // 位置 p は { a, b, sa, sb }。a は上の行、b は下の行（行番号）。a = b なら 1 行だけの位置で、a = -1 なら行 b の上半分、b がなければ行 a の下半分。
+  // sa・sb は、その行で玉が流れる横幅（文単位のときだけ。なければ行の幅）。
+  // 下へ進むときの流れ方と同じで、行と行のあいだの位置では上の行の下半分と下の行の上半分が見え、1 行だけの位置ではその半分が見える。
+  const rowsOf = () => { const rows = new Map(); for (const l of span.lines) { if (!rows.has(l.row)) rows.set(l.row, []); rows.get(l.row).push(l); } return rows; };
+  const below = (a, b) => !!a && !!b && b.top > a.top + (a.bottom - a.top) / 2;   // b が a の真下にある
+
+  // 上へ進む: 下から上へ、行の下半分 → 行と行のあいだ → … → 一番上の行の上半分。
+  // 位置の並び（下から）: いちばん下の見えている行 b の下半分 {-1, b}、あいだ {r, r+1}（r を 1 ずつ減らす）、いちばん上の見えている行 t の上半分 {t, -1}。
+  function upSeq(rows, sy, H) {
+    const vis = [...rows.keys()].filter((r) => { const a = boxOf(rows.get(r)); return a.bottom > sy && a.top < sy + H; }).sort((p, q) => p - q);
+    if (!vis.length) return [];
+    const seq = [{ a: -1, b: vis[vis.length - 1] }];
+    for (let i = vis.length - 1; i > 0; i--) if (below(boxOf(rows.get(vis[i - 1])), boxOf(rows.get(vis[i])))) seq.push({ a: vis[i - 1], b: vis[i] });
+    seq.push({ a: vis[0], b: -1 });
+    return seq;
+  }
+
+  // 文の中の位置（下から上へ）: 最後の行の下半分、あいだ、最初の行の上半分。1 行の文なら、下半分 → 上半分。
+  function sentSteps(ss) {
+    const n = ss.length, st = [{ a: -1, b: ss[n - 1].r, sb: ss[n - 1] }];
+    for (let i = n - 2; i >= 0; i--) st.push({ a: ss[i].r, b: ss[i + 1].r, sa: ss[i], sb: ss[i + 1] });
+    st.push({ a: ss[0].r, b: -1, sa: ss[0] });
+    return st;
+  }
+  const sentVisible = (ss, sy, H) => ss.some((s) => s.bottom > sy && s.top < sy + H);
+  const distTo = (s, at) => Math.hypot(Math.max(s.left - at.x, 0, at.x - s.right), Math.max(s.top - at.y, 0, at.y - s.bottom));
+
+  // 位置 p の隙間を流す。見えていなければ false。
+  function playPos(p, rows, lh, sy, H, sx, W, frac) {
+    const A = p.a >= 0 ? boxOf(rows.get(p.a)) : null, B = p.b >= 0 ? boxOf(rows.get(p.b)) : null;
+    const clip = (l, r) => ({ left: Math.max(l, sx), right: Math.min(r, sx + W) });
+    let g;
+    if (p.a < 0) {                                             // 行 b の下半分
+      if (!B) return false;
+      const yA = B.top + (B.bottom - B.top) * frac;
+      if ((yA + B.bottom) / 2 < sy || (yA + B.bottom) / 2 > sy + H) return false;
+      if (!hidesTop(p.b)) flip();   // その行の下半分が見えるように
+      const e = p.sb || B;
+      g = { yA, yB: B.bottom, cy: (yA + B.bottom) / 2, ...clip(e.left, e.right), top: B, bottom: B };
+    } else if (p.b < 0) {                                      // 行 a の上半分
+      if (!A) return false;
+      const yB = A.top + (A.bottom - A.top) * (1 - frac);
+      if ((A.top + yB) / 2 < sy || (A.top + yB) / 2 > sy + H) return false;
+      if (hidesTop(p.a)) flip();    // その行の上半分が見えるように
+      const e = p.sa || A;
+      g = { yA: A.top, yB, cy: (A.top + yB) / 2, ...clip(e.left, e.right), top: A, bottom: A };
+    } else {                                                   // 行 a と行 b のあいだ
+      if (!below(A, B)) return false;
+      const yA = A.top + (A.bottom - A.top) * frac, yB = B.top + (B.bottom - B.top) * (1 - frac), cy = (yA + yB) / 2;
+      if (cy < sy || cy > sy + H) return false;
+      if (!hidesTop(p.a)) flip();
+      const ta = p.sa || A, tb = p.sb || B;
+      g = { yA, yB, cy, ...clip(Math.min(ta.left, tb.left), Math.max(ta.right, tb.right)), top: { ...A, left: ta.left, right: ta.right }, bottom: { ...B, left: tb.left, right: tb.right } };
+    }
+    orbHere = p;
+    runPass(p.a < 0 || p.b < 0 ? -1 : p.a, lh, g, false);      // 1 行だけの位置は、半行ずつモードでも 1 回だけ
+    return true;
+  }
+
+  function nextUp(first, at) {
+    if (!orbOn || !span || !span.lines) return idle();
+    const sx = scrollX, sy = scrollY, W = innerWidth, H = innerHeight, frac = cfg.ratio / 100, rows = rowsOf();
+    const hs = [...rows.values()].map((ls) => boxOf(ls).h).sort((p, q) => p - q), lh = hs[hs.length >> 1];
+    const seq = upSeq(rows, sy, H);
+    let k = 0, j;
+    if (first) {
+      if (at) {                                                // いちばん近い見えている行。上半分なら、その行の上半分（上の行とのあいだ）、下半分なら、その行の下半分（下の行とのあいだ）から
+        const near = (a) => Math.hypot(Math.max(a.left - at.x, 0, at.x - a.right), Math.max(a.top - at.y, 0, at.y - a.bottom));
+        let best = Infinity, from = null, upper = true;
+        for (const r of [...rows.keys()].sort((p, q) => p - q)) {
+          const a = boxOf(rows.get(r)), d = near(a);
+          if (a.bottom <= sy || a.top >= sy + H || d >= best) continue;
+          best = d; from = r; upper = at.y < (a.top + a.bottom) / 2;
+        }
+        if (from != null) {
+          const i = upper ? seq.findIndex((p) => p.b === from) : seq.findIndex((p) => p.a === from);
+          if (i >= 0) k = i;
+        }
+      }
+    } else if (orbNext) {
+      k = seq.findIndex((p) => p.a === orbNext.a && p.b === orbNext.b);
+      if (orbNext.last) k = k < 0 ? ((j = seq.findIndex((p) => p.b < orbNext.a)) < 0 ? seq.length : j) : k + 1;                  // いちばん上まで来たあと: スクロールで上に行が見えたら続ける
+      if (k < 0) {                                             // 前の位置が見えなくなった: それより上で、いちばん近い位置から
+        k = seq.findIndex((p) => (p.b >= 0 ? p.b : p.a) <= (orbNext.b >= 0 && orbNext.a < 0 ? orbNext.b : orbNext.a));
+        if (k < 0) k = seq.length;
+      }
+    }
+    for (; k < seq.length; k++) if (playPos(seq[k], rows, lh, sy, H, sx, W, frac)) { orbNext = seq[k + 1] || { a: seq[k].a, b: seq[k].b, last: true }; return; }
+    idle();
+  }
+
+  function nextSent(first, at) {
+    if (!orbOn || !span || !span.lines || !span.sents) return idle();
+    const sx = scrollX, sy = scrollY, W = innerWidth, H = innerHeight, frac = cfg.ratio / 100, rows = rowsOf(), S = span.sents;
+    const hs = [...rows.values()].map((ls) => boxOf(ls).h).sort((p, q) => p - q), lh = hs[hs.length >> 1];
+    let si = 0, pi = 0;
+    if (first) {
+      if (at) {                                                // クリックした点を含む（いちばん近い）文から
+        let best = Infinity;
+        S.forEach((ss, i) => { const d = Math.min(...ss.map((s) => distTo(s, at))); if (d < best) { best = d; si = i; } });
+      } else {
+        si = S.findIndex((ss) => sentVisible(ss, sy, H));
+        if (si < 0) return idle();
+      }
+    } else if (orbNext) ({ si, pi } = orbNext);
+    for (; si < S.length; si++, pi = 0) {
+      const st = sentSteps(S[si]);
+      for (; pi < st.length; pi++) if (playPos(st[pi], rows, lh, sy, H, sx, W, frac)) { orbNext = { si, pi: pi + 1 }; return; }
+    }
+    idle();
+  }
+
+  // 画面の端まで来た。スクロールで次の行（文）が見えたら続ける。
+  function idle() {
+    orbIdle = true;
     if (orbEl) orbEl.replaceChildren();
     if (cfg.orbAll && restEl) { clearHole(); applyMask(); }                       // 全行を隠すモードで止まっているあいだは、上下とも覆う
   }
@@ -587,6 +712,11 @@
         }
         orbTimer = setTimeout(() => {
           if (orbWait) { orbWait = false; applyMask(); }        // 間が終わったら、交互の半分に戻す
+          if (orbHere) {                                       // 上へ進む・文単位: 交替して、次の位置へ
+            flip();
+            nextPass(false);
+            return;
+          }
           orbRow = r + 1;
           flip();                                              // 交替: 次の隙間は 1 行下
           nextPass(false);
