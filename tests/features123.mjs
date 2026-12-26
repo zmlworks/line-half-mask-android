@@ -79,7 +79,7 @@ const rowBands = (page) => page.evaluate(() => {
 {
   const { ctx, page } = await openPage(browser);
   const d = await page.evaluate(() => LhmaSettings.defaults());
-  ok(d.solid === true && d.sc === "#006080" && d.orbScale === 1.7 && d.orbHalf === false && d.orbAll === false && d.orbMag === 1, "既定: 単色オン（濃い水色）、玉 1.7 倍、半行ずつ・全行を隠すはオフ、虫眼鏡 1 倍", d);
+  ok(d.solid === true && d.sc === "#006080" && d.orbScale === 1.7 && d.orbHalf === false && d.orbAll === true && d.orbMag === 1, "既定: 単色オン（濃い水色）、玉 1.7 倍、半行ずつはオフ、全行を隠すはオン（1.2.5 から）、虫眼鏡 1 倍", d);
   const keep = await page.evaluate(() => globalThis.LhmaSettings.normalize({ orbScale: 2, orbMag: 9 }));
   ok(keep.orbScale === 2 && keep.orbMag === 2.5, "保存してある玉の大きさ（2 倍）はそのまま。虫眼鏡は 1〜2.5 に収める", { scale: keep.orbScale, mag: keep.orbMag });
   await ctx.close();

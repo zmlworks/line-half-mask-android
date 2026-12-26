@@ -31,7 +31,13 @@ const browser = await firefox.launch();
     };
   });
   ok(st.has && st.pe === "none" && st.pos === "fixed" && st.z === "2147483647", "重ねの属性", { pe: st.pe, pos: st.pos, z: st.z });
-  ok(st.anims >= 1 && st.state === "running" && st.willChange === "transform", "transform のアニメーションが走っている", st);
+  ok(st.anims === 0, "単色モード（既定）では、縞のアニメーションは止まる（1.2.5）", st);
+  await setCfg(page, { on: true, coverage: "bottom", wa: 6, wb: 6, speed: 8, angle: 0, rot: false, alpha: 100, solid: false });
+  await page.waitForTimeout(400);
+  const st2 = await page.evaluate(() => { const a = __lhma.animations[0]; return { anims: __lhma.animations.length, state: a && a.playState, willChange: getComputedStyle(__lhma.overlay.firstChild).willChange }; });
+  ok(st2.anims >= 1 && st2.state === "running" && st2.willChange === "transform", "縞モードにすると、transform のアニメーションが走る", st2);
+  await setCfg(page, { on: true, coverage: "bottom", wa: 6, wb: 6, speed: 8, angle: 0, rot: false, alpha: 100 });
+  await page.waitForTimeout(300);
   ok(st.rects > 0 && /url\(/.test(st.mask), "行の窓のマスクがある", { rects: st.rects, mask: st.mask.slice(0, 40) });
   const under = await page.evaluate(() => {
     const el = document.elementFromPoint(40, 80);
@@ -158,7 +164,7 @@ const browser = await firefox.launch();
   ok(hold.prevented === true, "成立した三本指の長押しで preventDefault", hold);
   const hold2 = await threeFingerHold(page, x, y, 600);
   const on = await page.evaluate(() => ({ on: __lhma.cfg.on, has: !!__lhma.overlay, anims: __lhma.animations.length }));
-  ok(on.on && on.has && on.anims >= 1, "もう一度の三本指の長押しでオンに戻る", { hold2, on });
+  ok(on.on && on.has, "もう一度の三本指の長押しでオンに戻る", { hold2, on });
   await ctx.close();
 }
 
@@ -524,9 +530,9 @@ const browser = await firefox.launch();
     mode: document.querySelector("input[name=onMode]:checked").value,
     kind: document.getElementById("orbKind").value, overlap: document.getElementById("orbOverlap").value, pause: document.getElementById("orbPause").value, dot: document.getElementById("orbDot").checked,
     alpha: document.getElementById("orbAlpha").value, rowOverlap: document.getElementById("rowOverlap").hidden, rowFill: document.getElementById("rowFill").hidden }));
-  ok(form.color === 0 && form.orb.join() === "255,64,0" && form.spark.join() === "255,176,0" && form.scale === "1.7" && form.speed === "500" && form.dir === "rtl" && form.mode === "mask" &&
-    form.kind === "invert" && form.overlap === "half" && form.pause === "0" && form.dot === false && form.alpha === "50" && form.rowOverlap === false && form.rowFill === true,
-    "設定ページの初期値（色は RGB の数、玉 255/64/0、1.7 倍、500、右から左、マスク、色反転・上下の半円・間 0・点なし）", form);
+  ok(form.color === 0 && form.orb.join() === "255,64,0" && form.spark.join() === "255,176,0" && form.scale === "1.7" && form.speed === "500" && form.dir === "rtl" && form.mode === "orb" &&
+    form.kind === "invert" && form.overlap === "half" && form.pause === "0" && form.dot === true && form.alpha === "50" && form.rowOverlap === false && form.rowFill === true,
+    "設定ページの初期値（色は RGB の数、玉 255/64/0、1.7 倍、500、右から左、玉モード、色反転・上下の半円・間 0・点あり。1.2.5 から玉モードと点あり）", form);
   await opt.locator("input[name=onMode][value=orb]").check();
   await opt.screenshot({ path: path.join(out, "options-orb-invert.png") });
   await opt.selectOption("#orbOverlap", "split");

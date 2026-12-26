@@ -22,7 +22,7 @@
   let ov = null, stage = null, sim = null, anims = [];
   let planTimer = 0, resizeTimer = 0, measureTimer = 0, measuredAt = 0, measures = 0;
   let maskUrl = "", span = null, lastHalf = "bottom";
-  let mo = null, marksEl = null, restEl = null, restOn = false, stripeCopies = [];
+  let mo = null, marksEl = null, restEl = null, restOn = false, stripeCopies = [], sentEl = null;   // sentEl: 文ごとの色の板（窓の中）
   let orbWait = false;             // 次の行までの間（orbPause）のあいだ true
   let orbOn = false, orbIdle = false, orbEl = null, inkEl = null, shield = null, orbTimer = 0, orbRow = 0, orbPhase = "bottom", orbNext = null, orbHere = null;   // orbNext: 上へ進む・文単位のときの次の位置、orbHere: いま流した位置
 
@@ -44,6 +44,7 @@
     };
     if (!prev) return go();
     prev.ready.then(() => {
+      if (!anims.includes(a)) return;                // 途中で止めた（単色になった）
       a.startTime = prev.startTime + prev.effect.getTiming().duration;
       if (a.startTime + c.ms < document.timeline.currentTime) startPlate();
       else go();
@@ -59,14 +60,13 @@
     if (maskUrl) { URL.revokeObjectURL(maskUrl); maskUrl = ""; }
     if (ov) ov.remove();
     if (marksEl) marksEl.remove();
-    ov = stage = sim = span = marksEl = null;
+    ov = stage = sim = span = marksEl = sentEl = null;   // 文ごとの色の板は窓と一緒に外れる
     if (restEl) restEl.remove();                                  // 作り直し（resize など）では、重ねと穴はそのまま残して、あとで付け直す
     stripeCopies = [];
     if (mo) { mo.disconnect(); mo = null; }
   }
 
   function startPlate() {
-    const keepT = sim && anims[0] ? anims[0].currentTime : 0;
     stopPlate();
     if (!cfg.fullscreen && !active()) return;
     ov = document.createElement("div");
@@ -79,22 +79,33 @@
     ov.appendChild(stage);
     document.documentElement.appendChild(ov);
     if (orbEl) document.documentElement.appendChild(orbEl);       // 虫眼鏡の窓はマスクの窓より上（z-index は上限で同じ値になるので、並び順で上にする）
-    const w = innerWidth, h = innerHeight, b = E.stageBox(cfg, w, h);
-    stage.style.cssText = "position:absolute;left:" + b.left + "px;top:" + b.top + "px;width:" + b.width + "px;height:" + b.height + "px;" +
-      "transform-origin:" + b.ox + "px " + b.oy + "px;will-change:transform;";
     paint();
-    sim = E.createSim(cfg, w, h, (Math.random() * 4294967296) >>> 0);
-    planNext();
     mo = new MutationObserver((rs) => { if (rs.some((r) => !own(r.target))) scheduleMeasure(80); });
     mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
     if (cfg.fullscreen) bindFullscreen();
     else applyMask();
-    if (keepT && anims[0]) { /* 作り直し直後は先頭から。意図的にリセット */ }
   }
 
-  // 板の色。単色モードは上下モードのときだけ（行全体と全画面は縞のまま）。パソコン版と同じ。
+  // 板の見た目。単色モードは上下モードのときだけ（行全体と全画面は縞のまま）。パソコン版と同じ。
+  // 単色のときは、画面の大きさの一色の板にするだけで、縞の動き（sim）は止める（パソコン版 1.0.111 と同じ）。
+  // 縞のときは、まだ動いていなければ、画面より大きい板を置いて縞の動きを始める。
+  const isSolid = () => cfg.solid && half() && !cfg.fullscreen;
   function paint() {
-    if (stage) stage.style.background = cfg.solid && half() && !cfg.fullscreen ? cfg.sc : E.css(cfg);
+    if (!stage) return;
+    if (isSolid()) {
+      clearTimeout(planTimer);
+      anims.forEach((a) => a.cancel());
+      anims = [];
+      sim = null;
+      stage.style.cssText = "position:absolute;inset:0;background:" + cfg.sc;
+      return;
+    }
+    if (sim) { stage.style.background = E.css(cfg); return; }
+    const w = innerWidth, h = innerHeight, b = E.stageBox(cfg, w, h);
+    stage.style.cssText = "position:absolute;left:" + b.left + "px;top:" + b.top + "px;width:" + b.width + "px;height:" + b.height + "px;" +
+      "transform-origin:" + b.ox + "px " + b.oy + "px;will-change:transform;background:" + E.css(cfg);
+    sim = E.createSim(cfg, w, h, (Math.random() * 4294967296) >>> 0);
+    planNext();
   }
 
   // ---- 行の窓（CSS マスク）。測った座標は測定時のビューポート。スクロール中は mask-position だけずらす ----
@@ -132,7 +143,7 @@
     const coverage = orbWait || (cfg.orbAll && orbOn && !rest) ? "full" : cfg.coverage;   // 次の行までの間と、全行を隠すモードで玉が動いていないあいだは、上下とも覆う
     const punct = cfg.pa || cfg.pb || cfg.pc, eng = cfg.eng && half() && coverage !== "full";
     const opt = {};
-    const sent = orbOn && cfg.orbOrder === "sentence";
+    const sent = (orbOn && cfg.orbOrder === "sentence") || pastelOn();
     if (punct || eng) Object.assign(opt, { view, punct, eng });
     if (sent) Object.assign(opt, { view, sent });
     if (orbOn) opt.band = view;                                   // 長い空白を飛ぶために、字の位置も測る
@@ -164,11 +175,12 @@
     setMaskPos(-padX, -padY);
     const doc = (l) => ({ row: l.row, left: l.left + sx, top: l.top + sy, right: l.right + sx, bottom: l.bottom + sy });
     span = { rects, holes, sx, sy, padX, padY, W, H, top: sy - padY, bottom: sy + H + padY, left: sx - padX, right: sx + W + padX,
-      lines: orbOn ? lines.map(doc) : null, marks: lines.marks,
+      lines: orbOn || pastelOn() ? lines.map(doc) : null, marks: lines.marks,
       sents: sent ? lines.sents.map((ss) => ss.map((s) => ({ r: s.r, left: s.left + sx, right: s.right + sx, top: s.top + sy, bottom: s.bottom + sy }))) : null,   // 文ごとの行の横幅（文書の座標）
       chars: orbOn ? lines.chars.map((c) => ({ left: c.left + sx, right: c.left + c.width + sx, top: c.top + sy, bottom: c.top + c.height + sy, em: parseFloat(getComputedStyle(c.el).fontSize) || c.height })) : null,
       full: rest ? L.bands(lines, view, "full", cfg.ratio).map((b) => ({ x: snap(b.left + sx), y: snap(b.top + sy), w: snap(b.width), h: snap(b.height) })) : [] };
     if (restWanted()) showRest(); else hideRest();
+    showSent();
     drawMarks(lines.marks.map((m) => ({ x: m.left + sx, y: m.top + sy, h: m.height, ch: m.ch, el: m.el })));
     if (orbIdle) setTimeout(resumeOrb);
   }
@@ -182,6 +194,55 @@
       if (x1 > x0 && y1 > y0) out.push({ left: x0, top: y0, width: x1 - x0, height: y1 - y0 });
     }
     return out;
+  }
+
+  // ---- 1 文ごとに色を変える（orbPastel）----
+  // 単色モードの全行隠し（orbAll）で、隠している行を 5 色のパステルで文ごとに塗り分ける（パソコン版 1.0.113 と同じ）。
+  // 色は文の順番（文書の最初から、見た目の順）で回すので、スクロールしても変わらない。文のないところは単色の色（sc）のまま。
+  // 板は文書の座標に置いた静的な四角で、毎フレームの JavaScript はない。操作は受けない（pointer-events: none）ので、タップやスクロールはそのまま。
+  // 窓（ov、画面に固定）の中では、板をスクロールぶんずらして置く。窓のマスクで切られるので、隠れているところだけに出る。
+  // 玉が動いているあいだは、重ね（restEl）の中の、玉の穴の周りの板を、玉と同じ transform で動く窓にして、中に同じ板を逆向きの transform で戻して置く。
+  const PASTEL = ["#bcdcf7", "#c6ecc6", "#fbeab0", "#f8cdd9", "#dccff6"];
+  const pastelOn = () => cfg.orbPastel && cfg.solid && cfg.orbAll && half() && !cfg.fullscreen;
+  const pastelReady = () => pastelOn() && span && span.sents && span.sents.length;
+  function pastelPlate() {
+    const plate = document.createElement("div"), rows = new Map();
+    plate.style.cssText = "all:initial;position:absolute;left:0;top:0;width:1px;height:1px;display:block;pointer-events:none";
+    span.sents.forEach((ss, i) => { for (const q of ss) { if (!rows.has(q.r)) rows.set(q.r, []); rows.get(q.r).push({ ...q, c: PASTEL[i % 5] }); } });
+    for (const [row, ps] of rows) {
+      ps.sort((a, b) => a.left - b.left);
+      const ls = span.lines.filter((l) => l.row === row), top = Math.min(...ls.map((l) => l.top)), bottom = Math.max(...ls.map((l) => l.bottom));
+      if (bottom < span.top || top > span.bottom) continue;      // 測った範囲（画面の上下 1 画面ぶん）の外の行は作らない
+      ps.forEach((q, k) => {                                   // 文と文のあいだ・行の端までは、となりの文の色で埋める
+        const left = k ? (ps[k - 1].right + q.left) / 2 : Math.min(q.left, ...ls.map((l) => l.left));
+        const right = k + 1 < ps.length ? (q.right + ps[k + 1].left) / 2 : Math.max(q.right, ...ls.map((l) => l.right));
+        const d = document.createElement("div");
+        d.style.cssText = "all:initial;position:absolute;left:" + snap(left) + "px;top:" + snap(top) + "px;width:" + (snap(right) - snap(left)) + "px;height:" + (snap(bottom) - snap(top)) + "px;display:block;pointer-events:none;background:" + q.c;
+        plate.appendChild(d);
+      });
+    }
+    return plate;
+  }
+  // 玉と一緒に動く板 d を、中の板が見える窓にする。(ox, oy) は、動き始め（transform なし）のときの d の左上（文書の座標）。戻り値は逆向きの動き。
+  function pastelWindow(d, ox, oy, keys, timing) {
+    d.style.background = "";
+    d.style.overflow = "hidden";
+    const back = document.createElement("div"), plate = pastelPlate();
+    back.style.cssText = "all:initial;position:absolute;inset:0;display:block;pointer-events:none";
+    plate.style.left = -ox + "px";
+    plate.style.top = -oy + "px";
+    back.appendChild(plate);
+    d.appendChild(back);
+    return back.animate(keys, timing);
+  }
+  // 窓（ov）の中の板。
+  function showSent() {
+    if (sentEl) sentEl.remove();
+    sentEl = null;
+    if (!ov || !pastelReady()) return;
+    sentEl = pastelPlate();
+    sentEl.style.transform = "translate(" + (-scrollX) + "px," + (-scrollY) + "px)";
+    ov.appendChild(sentEl);
   }
 
   // ---- 全行を隠すモード（orbAll）の重ね ----
@@ -222,7 +283,7 @@
     if (!restEl) return null;
     restEl.replaceChildren();
     const big = Math.ceil((innerWidth + innerHeight) * 1.5);   // 玉が画面の端から端まで動いても、板が画面を覆いきる長さ
-    const top = Math.min(...group) - D / 2, h = Math.max(...group) - Math.min(...group) + D, bg = restBg();
+    const top = Math.min(...group) - D / 2, h = Math.max(...group) - Math.min(...group) + D, bg = cfg.sc;
     const box = document.createElement("div");
     box.style.cssText = "all:initial;position:absolute;left:0;top:" + top + "px;width:" + D + "px;height:" + h + "px;display:block;will-change:transform";
     const panel = (l, t, w, hh) => { const d = document.createElement("div"); d.style.cssText = "all:initial;position:absolute;left:" + l + "px;top:" + t + "px;width:" + w + "px;height:" + hh + "px;display:block;background:" + bg; box.appendChild(d); };
@@ -232,16 +293,55 @@
       ? "background:" + bg + ";clip-path:path('M0 0H" + D + "V" + h + "H0Z" + circles + "')"
       : "background:radial-gradient(circle closest-side,transparent calc(100% - " + 1 / dpr() + "px)," + bg + " 100%)");   // 円の中は透明、外は板の色。境目のなめらかさは 1 画素
     box.appendChild(hole);
+    const made = [box.animate(pts.map((p) => ({ transform: "translateX(" + (p.x - D / 2) + "px)", offset: p.t })), timing)];
+    if (!cfg.solid) {                                        // 縞: 板を上下左右に広げて 1 枚にし、円のところだけ静的なマスクで抜く（パソコン版 1.0.111 と同じ）
+      const W = D + 2 * big, H = h + 2 * big, R = D / 2, cx = big + R;
+      box.style.left = -big + "px"; box.style.top = top - big + "px"; box.style.width = W + "px"; box.style.height = H + "px";
+      box.replaceChildren();
+      if (group.length > 1) box.style.clipPath = "path('M0 0H" + W + "V" + H + "H0Z" + group.map((cy) => "M" + (cx - R) + " " + (big + cy - top) + "a" + R + " " + R + " 0 1 0 " + D + " 0a" + R + " " + R + " 0 1 0 " + (-D) + " 0").join("") + "')";
+      else box.style.maskImage = "radial-gradient(circle " + R + "px at " + cx + "px " + (big + group[0] - top) + "px,transparent " + (R - 1 / dpr()) + "px,#000 " + R + "px)";
+      made.push(restStripe(box, -big, top - big, pts.map((p) => ({ transform: "translateX(" + (D / 2 - p.x) + "px)", offset: p.t })), timing));
+    }
     restEl.appendChild(box);
-    return box.animate(pts.map((p) => ({ transform: "translateX(" + (p.x - D / 2) + "px)", offset: p.t })), timing);
+    if (pastelReady()) {                                     // 文ごとの色: 周りの板と円の外を窓にして、文ごとの色の板を見せる
+      const back = pts.map((p) => ({ transform: "translateX(" + (D / 2 - p.x) + "px)", offset: p.t }));
+      for (const d of [...box.children]) if (d !== hole) made.push(pastelWindow(d, parseFloat(d.style.left), top + parseFloat(d.style.top), back, timing));
+      made.push(pastelWindow(hole, 0, top, back, timing));
+      if (group.length === 1) { hole.style.background = ""; hole.style.maskImage = "radial-gradient(circle closest-side,transparent calc(100% - " + 1 / dpr() + "px),#000 100%)"; }
+    }
+    return made;
   }
 
-  // 重ねの色。縞の板は動くので、玉と一緒に動く板に縞を使うと縞が流れて見える。縞の 2 色のうち暗いほう（単色モードならその色）。
-  function restBg() {
-    if (cfg.solid) return cfg.sc;
-    const lum = (c) => { const v = parseInt(c.slice(1), 16); return ((v >> 16) & 255) + ((v >> 8) & 255) + (v & 255); };
-    const a = cfg.mode ? cfg.ca : "#ffffff", b = cfg.mode ? cfg.cb : "#000000";
-    return lum(a) <= lum(b) ? a : b;
+  // 重ねの板に、縞の板の写しを置く（縞のときだけ）。写しの外側に、板の横の動きを打ち消す層（逆向きの transform）を置くので、写しは画面に固定されて見える。
+  // 写しの位置は、親の左上（文書の座標 dx, dy）から、画面に固定の縞の板の位置までのずれ。戻り値は打ち消しの動き（玉と同時に始める）。
+  function restStripe(parent, dx, dy, keys, timing) {
+    parent.style.background = "";
+    parent.style.overflow = "hidden";
+    const back = document.createElement("div"), cp = stage.cloneNode(false);
+    back.style.cssText = "all:initial;position:absolute;inset:0;display:block;pointer-events:none";
+    cp.style.position = "absolute";
+    cp.style.left = scrollX + parseFloat(stage.style.left) - dx + "px";
+    cp.style.top = scrollY + parseFloat(stage.style.top) - dy + "px";
+    back.appendChild(cp);
+    parent.appendChild(back);
+    restCopies.push(cp);
+    return back.animate(keys, timing);
+  }
+  let restCopies = [];
+
+  // 重ねの縞の写しに、縞の板の動きを写して開始時刻をそろえる。スクロールのときは、虫眼鏡の写しと同じようにずらす。
+  function syncRest() {
+    const src = stage ? stage.getAnimations() : [];
+    for (const cp of restCopies) {
+      if (!cp.isConnected) continue;
+      for (const a of src) {
+        const an = cp.animate(a.effect.getKeyframes(), a.effect.getTiming()), match = () => { if (a.playState === "idle" || !cp.isConnected) return an.cancel(); an.startTime = a.startTime; if (a.playState === "paused") an.pause(); };
+        if (a.startTime == null) a.ready.then(match, () => {});
+        else match();
+      }
+      stripeCopies.push({ cp, sx: scrollX, sy: scrollY });
+    }
+    restCopies = [];
   }
 
   function clearHole() {
@@ -301,6 +401,7 @@
   function followScroll() {
     if (!ov || !span || cfg.fullscreen) return;
     setMaskPos(-span.padX - (scrollX - span.sx), -span.padY - (scrollY - span.sy));
+    if (sentEl) sentEl.style.transform = "translate(" + (-scrollX) + "px," + (-scrollY) + "px)";   // 文ごとの色の板は文書の座標なので、スクロールぶんずらす
   }
 
   function scheduleMeasure(ms) {
@@ -362,6 +463,7 @@
     cfg.fullscreen = on;
     if (on) {
       stopOrb(false);
+      if (sentEl) { sentEl.remove(); sentEl = null; }   // 全画面では文ごとの色を出さない
       if (!ov) startPlate();
       else { unbindFullscreen(); bindFullscreen(); }
     } else if (was) {
@@ -690,13 +792,14 @@
       orbEl.replaceChildren(frag);
       // 文書に入れる前に作った動きは止まっている（startTime が null）ので、入れてから玉と開始時刻をそろえる。そろえないと、丸い窓が玉とずれて、玉と違うところの字を見せる
       if (inkSync && a0) for (const an of inkSync) { an.startTime = a0.startTime; an.play(); }
-      if (h0) { if (a0) h0.startTime = a0.startTime; h0.play(); }
+      if (h0) for (const an of h0) { if (a0) an.startTime = a0.startTime; an.play(); }
       for (const an of m0) { if (a0) an.startTime = a0.startTime; an.play(); }   // 虫眼鏡も、文書に入れてから玉と開始時刻をそろえる
       stripeCopies = [];
       if (m0.stripes) for (const c of lensStripeAnims(orbEl)) {          // 縞の写しは、文書に入れてから板の動きを写して、板と開始時刻をそろえる
         for (const a of c.src) { const an = c.cp.animate(a.effect.getKeyframes(), a.effect.getTiming()); an.startTime = a.startTime; if (a.playState === "paused") an.pause(); }
         stripeCopies.push(c);
       }
+      syncRest();
       orbTimer = setTimeout(() => {
         if (i + 1 < groups.length) return sweep(i + 1);        // 同じ隙間の次の玉（2 回に分けるとき）
         if (cfg.orbHalf && !again) {                          // 半行ずつモード: 同じ隙間をもう一度流す。あいだの間（orbPause）は、玉を消すだけで、上下とも覆わない
@@ -790,7 +893,7 @@
     const stripes = !cfg.solid && stage;
     for (const r of pieces) {
       const d = document.createElement("div");
-      d.style.cssText = "all:initial;position:absolute;left:" + r.x + "px;top:" + r.y + "px;width:" + r.w + "px;height:" + r.h + "px;display:block;overflow:hidden;" + (stripes ? "" : "background:" + (cfg.solid ? cfg.sc : restBg()));
+      d.style.cssText = "all:initial;position:absolute;left:" + r.x + "px;top:" + r.y + "px;width:" + r.w + "px;height:" + r.h + "px;display:block;overflow:hidden;" + (stripes ? "" : "background:" + cfg.sc);
       if (stripes) {
         const cp = stage.cloneNode(false);
         cp.style.position = "absolute";
@@ -819,7 +922,7 @@
 
   // ---- 設定の反映 ----
   function apply(v, fromStore) {
-    const next = S.normalize(v);
+    const next = S.fromStore(v);
     const plateChanged = !cfg || next.mode !== cfg.mode || next.ca !== cfg.ca || next.cb !== cfg.cb ||
       next.wa !== cfg.wa || next.wb !== cfg.wb || next.speed !== cfg.speed || next.angle !== cfg.angle ||
       next.dir !== cfg.dir || next.aa !== cfg.aa || next.alpha !== cfg.alpha || next.rot !== cfg.rot ||
@@ -833,13 +936,14 @@
     cfg = next;
     if (cfg.fullscreen) {
       stopOrb(false);
+      if (sentEl) { sentEl.remove(); sentEl = null; }   // 全画面では文ごとの色を出さない
       if (!ov || plateChanged || fsChanged) startPlate();
       else if (solidChanged) paint();
       return;
     }
     if (fsChanged && ov) unbindFullscreen();
     if (!active()) { stopOrb(false); stopPlate(); return; }
-    const marksChanged = ["pa", "pb", "pc", "eng", "engRatio"].some((k) => next[k] !== prev[k]);
+    const marksChanged = ["pa", "pb", "pc", "eng", "engRatio", "orbAll", "orbPastel"].some((k) => next[k] !== prev[k]);
     if (!ov || plateChanged) startPlate();
     else {
       if (solidChanged || covChanged) paint();                 // 上下と行全体で、単色か縞かが変わる
@@ -855,7 +959,7 @@
     saving = true;
     try {
       const r = await api.storage.local.get(S.KEY);
-      const v = S.normalize(Object.assign({}, r[S.KEY], cfg, part));
+      const v = S.normalize(Object.assign({}, S.fromStore(r[S.KEY]), cfg, part));
       cfg = v;
       await api.storage.local.set({ [S.KEY]: v });
     } finally {

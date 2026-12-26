@@ -28,6 +28,7 @@
     $("orbHalf").checked = cfg.orbHalf;
     $("orbOrder").value = cfg.orbOrder;
     $("orbAll").checked = cfg.orbAll;
+    $("orbPastel").checked = cfg.orbPastel;
     $("orbMag").value = cfg.orbMag;
     $("rowOverlap").hidden = cfg.orbKind !== "invert";     // 重なりの扱いは色反転だけ
     $("rowFill").hidden = cfg.orbKind !== "fill";          // 玉の色・不透明度・きらめきの色は色指定だけ
@@ -59,7 +60,7 @@
 
   async function read() {
     const r = await api.storage.local.get(S.KEY);
-    return S.normalize(r[S.KEY]);
+    return S.fromStore(r[S.KEY]);
   }
 
   async function write(part) {
@@ -87,6 +88,7 @@
       orbHalf: $("orbHalf").checked,
       orbOrder: $("orbOrder").value,
       orbAll: $("orbAll").checked,
+      orbPastel: $("orbPastel").checked,
       orbMag: $("orbMag").value,
       orbSpeed: $("orbSpeed").value,
       orbScale: $("orbScale").value,

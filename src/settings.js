@@ -28,6 +28,7 @@
     orbAll: false,
     orbMag: 1,
     orbOrder: "down",
+    orbPastel: false,
     sparkColor: "#ffb000",
     pa: false,
     pb: false,
@@ -59,6 +60,7 @@
       orbAlpha: num(c.orbAlpha, Dextra.orbAlpha, 5, 100),
       orbOverlap: c.orbOverlap === "split" ? "split" : "half",
       orbPause: num(c.orbPause, Dextra.orbPause, 0, 5000, 50),
+      orbPastel: bool(c.orbPastel, Dextra.orbPastel),
       orbDot: bool(c.orbDot, Dextra.orbDot),
       orbHalf: bool(c.orbHalf, Dextra.orbHalf),
       orbAll: bool(c.orbAll, Dextra.orbAll),
@@ -73,8 +75,11 @@
     });
   }
 
-  const defaults = () => normalize({});
+  // 保存がないときの既定（1.2.5 から）。前からの保存で項目がないときは、上の前の既定のまま。
+  const Dnew = { onMode: "orb", orbAll: true, orbDot: true, orbOrder: "sentence", orbPastel: true };
+  const defaults = () => normalize(Dnew);
+  const fromStore = (v) => (v && Object.keys(v).length ? normalize(v) : defaults());
   const KEY = "lhma";
-  globalThis.LhmaSettings = { KEY, COVER, defaults, normalize };
+  globalThis.LhmaSettings = { KEY, COVER, defaults, normalize, fromStore };
   if (typeof module !== "undefined") module.exports = globalThis.LhmaSettings;
 })();
